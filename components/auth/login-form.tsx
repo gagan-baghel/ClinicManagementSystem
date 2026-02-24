@@ -57,7 +57,7 @@ export function LoginForm({ onLogin }: LoginFormProps) {
               <p className="text-xs font-semibold uppercase tracking-wide text-primary dark:text-blue-200">Front Desk</p>
               <p className="mt-1 text-sm text-foreground">Patient intake, scheduling, queue handoff, billing collection.</p>
             </div>
-            <div className="rounded-xl border border-sky-200 bg-sky-50 p-4 dark:border-sky-500/35 dark:bg-sky-500/12">
+            <div className="rounded-xl border border-sky-200/80 bg-sky-50/85 p-4 dark:border-sky-400/35 dark:bg-sky-950/45">
               <p className="text-xs font-semibold uppercase tracking-wide text-sky-700 dark:text-sky-200">Doctor Desk</p>
               <p className="mt-1 text-sm text-foreground">History view, diagnosis capture, prescriptions, completion flow.</p>
             </div>

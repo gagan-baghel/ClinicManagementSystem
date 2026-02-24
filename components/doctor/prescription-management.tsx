@@ -1,6 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useMemo, useState } from "react"
+import { useRouter } from "next/navigation"
 import { useSearchParams } from "next/navigation"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
@@ -84,6 +85,7 @@ function extractDays(duration: string): number {
 
 export function PrescriptionManagement({ doctorId }: PrescriptionManagementProps) {
   const { toast } = useToast()
+  const router = useRouter()
   const searchParams = useSearchParams()
   const appointmentIdFromQuery = searchParams.get("appointmentId") || undefined
   const [prescriptions, setPrescriptions] = useState<PrescriptionRow[]>([])
@@ -91,6 +93,7 @@ export function PrescriptionManagement({ doctorId }: PrescriptionManagementProps
   const [searchTerm, setSearchTerm] = useState("")
   const [selectedAppointmentId, setSelectedAppointmentId] = useState(appointmentIdFromQuery || "all")
   const [currentPatient, setCurrentPatient] = useState<QueuePatient | null>(null)
+  const [consultationDraft, setConsultationDraft] = useState<{ symptoms?: string; diagnosis?: string; notes?: string } | null>(null)
   const [isLoading, setIsLoading] = useState(true)
   const patientIdFromQuery = searchParams.get("patientId") || undefined
 
@@ -151,6 +154,42 @@ export function PrescriptionManagement({ doctorId }: PrescriptionManagementProps
 
   useEffect(() => {
     const loadQueueContext = async () => {
+      if (!patientIdFromQuery && !appointmentIdFromQuery) return
+
+      if (appointmentIdFromQuery) {
+        const appointmentRes = await api.appointments.getById(appointmentIdFromQuery)
+        if (!appointmentRes.error && appointmentRes.data) {
+          const appointment = appointmentRes.data as any
+          const patient = appointment.patient
+          if (patient) {
+            setCurrentPatient({
+              id: patient.id,
+              name: patient.name,
+              age: patient.age,
+              gender: patient.gender,
+              contact: patient.phone,
+              bloodGroup: patient.bloodGroup || "",
+              allergies: patient.allergies || [],
+              conditions: [],
+              reason: appointment.reason || "",
+              appointmentId: appointment.id,
+            })
+          }
+          const encounter = appointment.encounter
+          setConsultationDraft(
+            encounter
+              ? {
+                symptoms: encounter.chiefComplaint || "",
+                diagnosis: encounter.diagnosis || "",
+                notes: encounter.notes || "",
+              }
+              : null,
+          )
+          setIsCreating(true)
+          return
+        }
+      }
+
       if (!patientIdFromQuery) return
       const patientRes = await api.patients.getById(patientIdFromQuery)
       if (patientRes.error || !patientRes.data) return
@@ -168,6 +207,7 @@ export function PrescriptionManagement({ doctorId }: PrescriptionManagementProps
         reason: "",
         appointmentId: appointmentIdFromQuery,
       })
+      setConsultationDraft(null)
       setIsCreating(true)
     }
 
@@ -238,6 +278,12 @@ export function PrescriptionManagement({ doctorId }: PrescriptionManagementProps
       title: "Prescription created",
       description: `Prescription for ${prescriptionData.patientName} was saved.`,
     })
+
+    if (appointmentIdFromQuery) {
+      router.push("/queue")
+      return
+    }
+
     setIsCreating(false)
     setCurrentPatient(null)
     await loadPrescriptions()
@@ -410,6 +456,7 @@ export function PrescriptionManagement({ doctorId }: PrescriptionManagementProps
       <CreatePrescriptionPage
         patient={currentPatient}
         mode={currentPatient ? "queue" : "standalone"}
+        initialDraft={consultationDraft || undefined}
         onSave={handleSavePrescription}
       />
     )

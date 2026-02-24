@@ -1,6 +1,7 @@
 "use client"
 
 import { useEffect, useMemo, useState } from "react"
+import { useRouter } from "next/navigation"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -64,6 +65,7 @@ function getNextClinicSlot(now = new Date()) {
 
 export function AddPatientForm() {
   const { toast } = useToast()
+  const router = useRouter()
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [isLoadingDoctors, setIsLoadingDoctors] = useState(true)
   const [allergies, setAllergies] = useState<string[]>([])
@@ -173,7 +175,7 @@ export function AddPatientForm() {
     setAllergies((prev) => prev.filter((a) => a !== allergy))
   }
 
-  const createAppointmentForPatient = async (patientId: string, addToQueue: boolean) => {
+  const createQueuedAppointmentForPatient = async (patientId: string) => {
     if (!canBookAppointment) return { ok: true }
 
     const response = await api.appointments.create({
@@ -190,15 +192,13 @@ export function AddPatientForm() {
       return { ok: false, error: response.error }
     }
 
-    if (addToQueue) {
-      const appointment = response.data as any
-      const queueRes = await api.appointments.updateStatus(appointment.id, "InQueue", "Scheduled")
-      if (queueRes.error) {
-        return { ok: false, error: queueRes.error }
-      }
+    const appointment = response.data as any
+    const queueRes = await api.appointments.updateStatus(appointment.id, "InQueue", "Scheduled")
+    if (queueRes.error) {
+      return { ok: false, error: queueRes.error }
     }
 
-    return { ok: true }
+    return { ok: true, appointmentId: appointment.id }
   }
 
   const executeSubmit = async (mode: "save" | "queue") => {
@@ -285,7 +285,10 @@ export function AddPatientForm() {
     }
 
     const created = createRes.data as any
-    const appointmentResult = await createAppointmentForPatient(created.id, mode === "queue")
+    const appointmentResult =
+      mode === "queue"
+        ? await createQueuedAppointmentForPatient(created.id)
+        : { ok: true as const }
 
     if (!appointmentResult.ok) {
       setIsSubmitting(false)
@@ -304,11 +307,13 @@ export function AddPatientForm() {
       title: mode === "queue" ? "Patient queued successfully" : "Patient added successfully",
       description: mode === "queue"
         ? "Patient has been registered and added to doctor queue."
-        : canBookAppointment
-          ? "Patient was added and appointment was scheduled."
-          : "Patient was added to the clinic records.",
+        : "Patient was added to the clinic records.",
     })
     resetForm()
+
+    if (mode === "queue") {
+      router.push("/appointments")
+    }
   }
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
@@ -318,15 +323,6 @@ export function AddPatientForm() {
 
   return (
     <div className="space-y-6">
-      <Card className="border-primary/25">
-        <CardHeader className="pb-2">
-          <CardTitle className="text-base">Simple Front Desk Steps</CardTitle>
-          <CardDescription>
-            Step 1: Enter basic patient details. Step 2: Select doctor. Step 3: Click "Save & Send to Queue".
-          </CardDescription>
-        </CardHeader>
-      </Card>
-
       <div>
         <h2 className="text-2xl font-bold tracking-tight">Quick Patient Intake</h2>
         <p className="text-muted-foreground">Minimal fields first. Optional details can be added only if needed.</p>

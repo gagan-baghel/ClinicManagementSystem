@@ -42,6 +42,11 @@ interface CreatePrescriptionPageProps {
   patient?: PatientData | null
   onSave?: (prescriptionData: any) => Promise<void> | void
   mode?: "queue" | "standalone"
+  initialDraft?: {
+    symptoms?: string
+    diagnosis?: string
+    notes?: string
+  }
 }
 
 interface PatientHistorySummary {
@@ -58,6 +63,7 @@ export function CreatePrescriptionPage({
   patient: initialPatient,
   onSave,
   mode = "standalone",
+  initialDraft,
 }: CreatePrescriptionPageProps) {
   const { toast } = useToast()
   const [selectedPatient, setSelectedPatient] = useState<PatientData | null>(initialPatient || null)
@@ -67,11 +73,11 @@ export function CreatePrescriptionPage({
 
   const [medicines, setMedicines] = useState<Medicine[]>([])
   const [newMedicine, setNewMedicine] = useState<Partial<Medicine>>({})
-  const [symptoms, setSymptoms] = useState("")
-  const [diagnosis, setDiagnosis] = useState("")
+  const [symptoms, setSymptoms] = useState(initialDraft?.symptoms || "")
+  const [diagnosis, setDiagnosis] = useState(initialDraft?.diagnosis || "")
   const [advice, setAdvice] = useState("")
   const [followUpDate, setFollowUpDate] = useState("")
-  const [notes, setNotes] = useState("")
+  const [notes, setNotes] = useState(initialDraft?.notes || "")
   const [isLoading, setIsLoading] = useState(false)
   const [historyLoading, setHistoryLoading] = useState(false)
   const [patientHistory, setPatientHistory] = useState<PatientHistorySummary | null>(null)
@@ -153,6 +159,13 @@ export function CreatePrescriptionPage({
 
     loadPatientHistory()
   }, [selectedPatient?.id])
+
+  useEffect(() => {
+    if (!initialDraft) return
+    if (initialDraft.symptoms) setSymptoms(initialDraft.symptoms)
+    if (initialDraft.diagnosis) setDiagnosis(initialDraft.diagnosis)
+    if (initialDraft.notes) setNotes(initialDraft.notes)
+  }, [initialDraft])
 
   // Filter patients based on search term
   const filteredPatients = patients.filter(

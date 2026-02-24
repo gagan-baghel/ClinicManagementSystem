@@ -134,6 +134,66 @@ function getStatusWeight(status: string) {
     return 4;
 }
 
+async function ensureDraftBillForCompletedEncounter(
+    executor: DbExecutor,
+    payload: {
+        patientId: string;
+        encounterId: string;
+        appointmentType: string;
+    }
+) {
+    const existingBill = await executor.bill.findFirst({
+        where: {
+            encounterId: payload.encounterId,
+            billStatus: { not: "VOID" },
+        },
+        select: { id: true },
+    });
+
+    if (existingBill) {
+        return;
+    }
+
+    const serviceCandidates = await executor.service.findMany({
+        where: { active: true },
+        orderBy: { name: "asc" },
+    });
+
+    const normalizedType = (payload.appointmentType || "consultation").toLowerCase();
+    const matchedService =
+        serviceCandidates.find((service) => service.name.toLowerCase().includes(normalizedType)) ||
+        serviceCandidates.find((service) => service.name.toLowerCase().includes("consult"));
+
+    const fallbackAmount = 500;
+    const amount = matchedService?.price ?? fallbackAmount;
+    const itemDescription = matchedService?.name || payload.appointmentType || "Consultation";
+
+    await executor.bill.create({
+        data: {
+            patientId: payload.patientId,
+            encounterId: payload.encounterId,
+            subtotal: amount,
+            tax: 0,
+            discount: 0,
+            totalAmount: amount,
+            paidAmount: 0,
+            balanceAmount: amount,
+            status: "Pending",
+            billStatus: "DRAFT",
+            paymentStatus: "UNPAID",
+            paymentMethod: "Cash",
+            items: {
+                create: [
+                    {
+                        description: itemDescription,
+                        amount,
+                    },
+                ],
+            },
+        },
+    });
+}
+
 export const appointmentService = {
     getAll: async (
         filter?: AppointmentFilter,
@@ -504,6 +564,14 @@ export const appointmentService = {
                     patient: true,
                 },
             });
+
+            if (nextStatus === "Completed" && existing.encounter) {
+                await ensureDraftBillForCompletedEncounter(tx, {
+                    patientId: existing.patientId,
+                    encounterId: existing.encounter.id,
+                    appointmentType: existing.type || "Consultation",
+                });
+            }
 
             await recordStatusTransition(tx, {
                 appointmentId: id,

@@ -571,17 +571,6 @@ export function AppointmentManagement({ user }: AppointmentManagementProps) {
 
   return (
     <div className="space-y-4 sm:space-y-6">
-      <Card className="border-primary/25">
-        <CardHeader className="pb-2">
-          <CardTitle className="text-base">{user.role === "doctor" ? "Doctor Daily Flow" : "Front Desk Daily Flow"}</CardTitle>
-          <CardDescription>
-            {user.role === "doctor"
-              ? "1) Open current patient  2) Create prescription  3) Mark diagnosis complete."
-              : "1) Create appointment  2) Add/Send patient in queue  3) Open billing after completion."}
-          </CardDescription>
-        </CardHeader>
-      </Card>
-
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div>
           <h2 className="text-xl sm:text-2xl font-bold tracking-tight">Appointment Management</h2>
@@ -742,7 +731,7 @@ export function AppointmentManagement({ user }: AppointmentManagementProps) {
                 View Patient
               </Button>
               <Button onClick={() => openPrescription(currentDoctorAppointment)}>
-                Step 2: Create Prescription
+                Create Prescription
               </Button>
               {currentDoctorAppointment.status === "InProgress" && (
                 <Button
@@ -750,7 +739,7 @@ export function AppointmentManagement({ user }: AppointmentManagementProps) {
                   onClick={() => handleMarkDiagnosisComplete(currentDoctorAppointment.id)}
                   disabled={isCompletingId === currentDoctorAppointment.id}
                 >
-                  {isCompletingId === currentDoctorAppointment.id ? "Completing..." : "Step 3: Mark Complete"}
+                  {isCompletingId === currentDoctorAppointment.id ? "Completing..." : "Mark Complete"}
                 </Button>
               )}
               {currentDoctorAppointment.status === "InProgress" && (

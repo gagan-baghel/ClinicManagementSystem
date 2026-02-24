@@ -8,6 +8,7 @@ import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Badge } from "@/components/ui/badge"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Plus, Search, Receipt, Loader2, Trash2 } from "lucide-react"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
 import { useToast } from "@/hooks/use-toast"
@@ -31,6 +32,8 @@ interface BillRow {
   paidAmount: number
   balanceAmount: number
   status: string
+  billStatus: string
+  paymentStatus: string
   paymentMethod: string
 }
 
@@ -58,6 +61,14 @@ const COMMON_EXTRA_CHARGES: BillItemInput[] = [
   { description: "Lab Sample Collection", amount: 200 },
 ]
 
+type BillingTab = "active" | "history"
+
+function isBillSettled(bill: BillRow) {
+  if (bill.billStatus === "VOID") return true
+  if (bill.paymentStatus === "PAID" || bill.paymentStatus === "REFUNDED") return true
+  return bill.balanceAmount <= 0.01
+}
+
 export function BillingManagement() {
   const { toast } = useToast()
   const { user } = useAuth()
@@ -76,6 +87,7 @@ export function BillingManagement() {
   const [selectedServiceId, setSelectedServiceId] = useState("")
   const [tax, setTax] = useState("0")
   const [discount, setDiscount] = useState("0")
+  const [billingTab, setBillingTab] = useState<BillingTab>("active")
   const [paymentMethod, setPaymentMethod] = useState("Cash")
   const [paidAmount, setPaidAmount] = useState("0")
   const [editingBill, setEditingBill] = useState<BillRow | null>(null)
@@ -114,6 +126,8 @@ export function BillingManagement() {
         paidAmount: b.paidAmount,
         balanceAmount: b.balanceAmount,
         status: b.status,
+        billStatus: b.billStatus || "DRAFT",
+        paymentStatus: b.paymentStatus || "UNPAID",
         paymentMethod: b.paymentMethod,
       })),
     )
@@ -142,15 +156,19 @@ export function BillingManagement() {
     fetchDependencies()
   }, [fetchBills, fetchDependencies])
 
-  const filteredBills = useMemo(
+  const searchedBills = useMemo(
     () =>
       bills.filter(
         (bill) =>
           bill.patientName.toLowerCase().includes(searchTerm.toLowerCase()) ||
-          bill.status.toLowerCase().includes(searchTerm.toLowerCase()),
+          bill.status.toLowerCase().includes(searchTerm.toLowerCase()) ||
+          bill.paymentStatus.toLowerCase().includes(searchTerm.toLowerCase()),
       ),
     [bills, searchTerm],
   )
+  const activeBills = useMemo(() => searchedBills.filter((bill) => !isBillSettled(bill)), [searchedBills])
+  const historyBills = useMemo(() => searchedBills.filter((bill) => isBillSettled(bill)), [searchedBills])
+  const visibleBills = billingTab === "active" ? activeBills : historyBills
   const extraItemsTotal = useMemo(() => extraItems.reduce((sum, item) => sum + item.amount, 0), [extraItems])
   const projectedTotal = useMemo(() => {
     if (!editingBill) return 0
@@ -422,7 +440,7 @@ export function BillingManagement() {
       {!canCreateFromBilling && (
         <Card className="border-primary/25">
           <CardContent className="pt-6 text-sm text-muted-foreground">
-            Bill drafts are created from completed appointments using the <span className="font-medium text-foreground">Go to Billing</span> checkout action in Appointment Management.
+            Bill drafts are created automatically once consultation is completed. Use this screen to collect and settle payments.
           </CardContent>
         </Card>
       )}
@@ -556,10 +574,18 @@ export function BillingManagement() {
 
       <Card>
         <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <Receipt className="h-5 w-5" />
-            Billing History
-          </CardTitle>
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <CardTitle className="flex items-center gap-2">
+              <Receipt className="h-5 w-5" />
+              Billing
+            </CardTitle>
+            <Tabs value={billingTab} onValueChange={(value) => setBillingTab(value as BillingTab)}>
+              <TabsList>
+                <TabsTrigger value="active">Active ({activeBills.length})</TabsTrigger>
+                <TabsTrigger value="history">History ({historyBills.length})</TabsTrigger>
+              </TabsList>
+            </Tabs>
+          </div>
           <CardDescription>Live records from billing API</CardDescription>
         </CardHeader>
         <CardContent>
@@ -595,7 +621,7 @@ export function BillingManagement() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {filteredBills.map((bill) => (
+                  {visibleBills.map((bill) => (
                     <TableRow key={bill.id}>
                       <TableCell>{new Date(bill.date).toLocaleDateString("en-IN")}</TableCell>
                       <TableCell className="font-medium">{bill.patientName}</TableCell>
@@ -611,7 +637,7 @@ export function BillingManagement() {
                         <Button
                           size="sm"
                           variant="outline"
-                          disabled={isReadOnly || bill.status === "Voided" || bill.status === "Refunded"}
+                          disabled={isReadOnly || isBillSettled(bill)}
                           onClick={() => openPaymentDialog(bill)}
                         >
                           Collect Payment
@@ -621,8 +647,10 @@ export function BillingManagement() {
                   ))}
                 </TableBody>
               </Table>
-              {filteredBills.length === 0 && (
-                <div className="text-center py-8 text-muted-foreground">No bills found.</div>
+              {visibleBills.length === 0 && (
+                <div className="text-center py-8 text-muted-foreground">
+                  {billingTab === "active" ? "No active bills pending settlement." : "No completed bills in history."}
+                </div>
               )}
             </div>
           )}
