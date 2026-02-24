@@ -1,0 +1,626 @@
+"use client"
+
+import { useCallback, useEffect, useMemo, useState } from "react"
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Badge } from "@/components/ui/badge"
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { Plus, Search, Receipt, Loader2, Trash2 } from "lucide-react"
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
+import { useToast } from "@/hooks/use-toast"
+import { api } from "@/lib/api-client"
+
+interface BillItemInput {
+  description: string
+  amount: number
+}
+
+interface BillRow {
+  id: string
+  patientName: string
+  date: string
+  subtotal: number
+  tax: number
+  discount: number
+  totalAmount: number
+  paidAmount: number
+  balanceAmount: number
+  status: string
+  paymentMethod: string
+}
+
+interface PatientOption {
+  id: string
+  name: string
+  insuranceInfo?: {
+    provider?: string
+    policyNumber?: string
+    validUntil?: string
+  }
+}
+
+interface ServiceOption {
+  id: string
+  name: string
+  price: number
+}
+
+const COMMON_EXTRA_CHARGES: BillItemInput[] = [
+  { description: "Registration", amount: 100 },
+  { description: "Injection", amount: 250 },
+  { description: "Dressing", amount: 300 },
+  { description: "Nebulization", amount: 350 },
+  { description: "Lab Sample Collection", amount: 200 },
+]
+
+export function BillingManagement() {
+  const { toast } = useToast()
+  const [searchTerm, setSearchTerm] = useState("")
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
+  const [open, setOpen] = useState(false)
+  const [editOpen, setEditOpen] = useState(false)
+  const [bills, setBills] = useState<BillRow[]>([])
+  const [patients, setPatients] = useState<PatientOption[]>([])
+  const [services, setServices] = useState<ServiceOption[]>([])
+  const [items, setItems] = useState<BillItemInput[]>([])
+  const [selectedPatientId, setSelectedPatientId] = useState("")
+  const [selectedServiceId, setSelectedServiceId] = useState("")
+  const [tax, setTax] = useState("0")
+  const [discount, setDiscount] = useState("0")
+  const [paymentMethod, setPaymentMethod] = useState("Cash")
+  const [paidAmount, setPaidAmount] = useState("0")
+  const [editingBill, setEditingBill] = useState<BillRow | null>(null)
+  const [editPaymentMethod, setEditPaymentMethod] = useState("Cash")
+  const [editPaidAmount, setEditPaidAmount] = useState("0")
+  const [editTax, setEditTax] = useState("0")
+  const [editDiscount, setEditDiscount] = useState("0")
+  const [editCommonCharge, setEditCommonCharge] = useState("")
+  const [editCustomLabel, setEditCustomLabel] = useState("")
+  const [editCustomAmount, setEditCustomAmount] = useState("")
+  const [extraItems, setExtraItems] = useState<BillItemInput[]>([])
+
+  const fetchBills = useCallback(async () => {
+    setLoading(true)
+    const response = await api.billing.getAll({ limit: 200 })
+    if (response.error || !response.data) {
+      toast({
+        title: "Failed to load bills",
+        description: response.error || "Please try again.",
+        variant: "destructive",
+      })
+      setBills([])
+      setLoading(false)
+      return
+    }
+    const list = Array.isArray(response.data) ? response.data : []
+    setBills(
+      list.map((b: any) => ({
+        id: b.id,
+        patientName: b.patient?.name || "Unknown",
+        date: b.date,
+        subtotal: b.subtotal,
+        tax: b.tax,
+        discount: b.discount,
+        totalAmount: b.totalAmount,
+        paidAmount: b.paidAmount,
+        balanceAmount: b.balanceAmount,
+        status: b.status,
+        paymentMethod: b.paymentMethod,
+      })),
+    )
+    setLoading(false)
+  }, [toast])
+
+  const fetchDependencies = useCallback(async () => {
+    const [patientsRes, servicesRes] = await Promise.all([
+      api.patients.getAll({ limit: 300 }),
+      api.services.getAll(),
+    ])
+    const patientList = Array.isArray(patientsRes.data) ? patientsRes.data : []
+    setPatients(
+      patientList.map((p: any) => ({
+        id: p.id,
+        name: p.name,
+        insuranceInfo: p.insuranceInfo || undefined,
+      })),
+    )
+    const serviceList = Array.isArray(servicesRes.data) ? servicesRes.data : []
+    setServices(serviceList.map((s: any) => ({ id: s.id, name: s.name, price: s.price })))
+  }, [])
+
+  useEffect(() => {
+    fetchBills()
+    fetchDependencies()
+  }, [fetchBills, fetchDependencies])
+
+  const filteredBills = useMemo(
+    () =>
+      bills.filter(
+        (bill) =>
+          bill.patientName.toLowerCase().includes(searchTerm.toLowerCase()) ||
+          bill.status.toLowerCase().includes(searchTerm.toLowerCase()),
+      ),
+    [bills, searchTerm],
+  )
+  const extraItemsTotal = useMemo(() => extraItems.reduce((sum, item) => sum + item.amount, 0), [extraItems])
+  const projectedTotal = useMemo(() => {
+    if (!editingBill) return 0
+    return editingBill.subtotal + extraItemsTotal + Number(editTax || 0) - Number(editDiscount || 0)
+  }, [editingBill, extraItemsTotal, editTax, editDiscount])
+
+  useEffect(() => {
+    if (editOpen && editPaymentMethod === "Cash") {
+      setEditPaidAmount(String(projectedTotal))
+    }
+  }, [editOpen, editPaymentMethod, projectedTotal])
+
+  const addServiceItem = () => {
+    const service = services.find((s) => s.id === selectedServiceId)
+    if (!service) return
+    setItems((prev) => [...prev, { description: service.name, amount: service.price }])
+    setSelectedServiceId("")
+  }
+
+  const removeItem = (index: number) => {
+    setItems((prev) => prev.filter((_, i) => i !== index))
+  }
+
+  const subtotal = useMemo(() => items.reduce((sum, item) => sum + item.amount, 0), [items])
+  const total = subtotal + Number(tax || 0) - Number(discount || 0)
+  const selectedPatient = useMemo(
+    () => patients.find((p) => p.id === selectedPatientId),
+    [patients, selectedPatientId],
+  )
+
+  const resetForm = () => {
+    setItems([])
+    setSelectedPatientId("")
+    setSelectedServiceId("")
+    setTax("0")
+    setDiscount("0")
+    setPaymentMethod("Cash")
+    setPaidAmount("0")
+  }
+
+  const createBill = async () => {
+    if (!selectedPatientId || items.length === 0) {
+      toast({
+        title: "Missing information",
+        description: "Select patient and add at least one service.",
+        variant: "destructive",
+      })
+      return
+    }
+
+    setSaving(true)
+    const response = await api.billing.create({
+      patientId: selectedPatientId,
+      items,
+      tax: Number(tax || 0),
+      discount: Number(discount || 0),
+      paymentMethod,
+      paidAmount: Number(paidAmount || 0),
+    })
+    setSaving(false)
+
+    if (response.error) {
+      toast({
+        title: "Failed to create bill",
+        description: response.error,
+        variant: "destructive",
+      })
+      return
+    }
+
+    toast({
+      title: "Bill created",
+      description: "Invoice saved successfully.",
+    })
+    setOpen(false)
+    resetForm()
+    fetchBills()
+  }
+
+  const openPaymentDialog = (bill: BillRow) => {
+    setEditingBill(bill)
+    setEditPaymentMethod(bill.paymentMethod || "Cash")
+    setEditPaidAmount(String(bill.paymentMethod === "Cash" ? bill.totalAmount : (bill.paidAmount || 0)))
+    setEditTax(String(bill.tax || 0))
+    setEditDiscount(String(bill.discount || 0))
+    setEditCommonCharge("")
+    setEditCustomLabel("")
+    setEditCustomAmount("")
+    setExtraItems([])
+    setEditOpen(true)
+  }
+
+  const updateBillPayment = async () => {
+    if (!editingBill) return
+    const nextPaidAmount = Number(editPaidAmount || 0)
+    if (editPaymentMethod === "Cash" && Math.abs(nextPaidAmount - projectedTotal) > 0.01) {
+      toast({
+        title: "Cash must be full payment",
+        description: "For cash collection, paid amount must equal total bill amount.",
+        variant: "destructive",
+      })
+      return
+    }
+
+    setSaving(true)
+    const response = await api.billing.update(editingBill.id, {
+      paymentMethod: editPaymentMethod,
+      paidAmount: nextPaidAmount,
+      tax: Number(editTax || 0),
+      discount: Number(editDiscount || 0),
+      addItems: extraItems,
+    })
+    setSaving(false)
+
+    if (response.error) {
+      toast({
+        title: "Failed to update bill",
+        description: response.error,
+        variant: "destructive",
+      })
+      return
+    }
+
+    toast({
+      title: "Bill updated",
+      description: "Payment details saved successfully.",
+    })
+    setEditOpen(false)
+    setEditingBill(null)
+    setExtraItems([])
+    fetchBills()
+  }
+
+  const addCommonExtra = () => {
+    const option = COMMON_EXTRA_CHARGES.find((item) => item.description === editCommonCharge)
+    if (!option) return
+    setExtraItems((prev) => [...prev, option])
+    setEditCommonCharge("")
+  }
+
+  const addCustomExtra = () => {
+    const label = editCustomLabel.trim()
+    const amount = Number(editCustomAmount)
+    if (!label || !Number.isFinite(amount) || amount <= 0) {
+      toast({
+        title: "Invalid extra item",
+        description: "Enter description and valid amount.",
+        variant: "destructive",
+      })
+      return
+    }
+    setExtraItems((prev) => [...prev, { description: label, amount }])
+    setEditCustomLabel("")
+    setEditCustomAmount("")
+  }
+
+  return (
+    <div className="space-y-6">
+      <div className="flex items-center justify-between">
+        <div>
+          <h2 className="text-2xl font-bold tracking-tight">Billing</h2>
+          <p className="text-muted-foreground">Real-time invoices and payment tracking</p>
+        </div>
+        <Dialog open={open} onOpenChange={setOpen}>
+          <DialogTrigger asChild>
+            <Button>
+              <Plus className="h-4 w-4 mr-2" />
+              New Bill
+            </Button>
+          </DialogTrigger>
+          <DialogContent className="max-w-2xl">
+            <DialogHeader>
+              <DialogTitle>Create Bill</DialogTitle>
+              <DialogDescription>Generate invoice for a patient</DialogDescription>
+            </DialogHeader>
+            <div className="space-y-4">
+              <div className="space-y-1">
+                <Label>Patient</Label>
+                <Select value={selectedPatientId} onValueChange={setSelectedPatientId}>
+                  <SelectTrigger>
+                    <SelectValue placeholder="Select patient" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {patients.map((p) => (
+                      <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                {selectedPatient?.insuranceInfo?.provider && (
+                  <div className="rounded border p-2 text-xs text-muted-foreground">
+                    <div><span className="font-medium">Insurance:</span> {selectedPatient.insuranceInfo.provider}</div>
+                    <div><span className="font-medium">Policy:</span> {selectedPatient.insuranceInfo.policyNumber || "-"}</div>
+                    <div><span className="font-medium">Valid Until:</span> {selectedPatient.insuranceInfo.validUntil ? new Date(selectedPatient.insuranceInfo.validUntil).toLocaleDateString() : "-"}</div>
+                  </div>
+                )}
+              </div>
+
+              <div className="grid grid-cols-[1fr_auto] gap-2">
+                <Select value={selectedServiceId} onValueChange={setSelectedServiceId}>
+                  <SelectTrigger>
+                    <SelectValue placeholder="Select service" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {services.map((s) => (
+                      <SelectItem key={s.id} value={s.id}>
+                        {s.name} - Rs {s.price}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <Button variant="outline" onClick={addServiceItem} disabled={!selectedServiceId}>
+                  Add
+                </Button>
+              </div>
+
+              <div className="space-y-2">
+                {items.map((item, index) => (
+                  <div key={`${item.description}-${index}`} className="flex items-center justify-between rounded border p-2">
+                    <div>{item.description}</div>
+                    <div className="flex items-center gap-3">
+                      <span>Rs {item.amount.toFixed(2)}</span>
+                      <Button variant="ghost" size="sm" onClick={() => removeItem(index)}>
+                        <Trash2 className="h-4 w-4" />
+                      </Button>
+                    </div>
+                  </div>
+                ))}
+                {items.length === 0 && <div className="text-sm text-muted-foreground">No items added yet.</div>}
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <Label>Tax</Label>
+                  <Input type="number" value={tax} onChange={(e) => setTax(e.target.value)} />
+                </div>
+                <div className="space-y-1">
+                  <Label>Discount</Label>
+                  <Input type="number" value={discount} onChange={(e) => setDiscount(e.target.value)} />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <Label>Payment Method</Label>
+                  <Select value={paymentMethod} onValueChange={setPaymentMethod}>
+                    <SelectTrigger><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="Cash">Cash</SelectItem>
+                      <SelectItem value="Online">Online</SelectItem>
+                      <SelectItem value="Card">Card</SelectItem>
+                      <SelectItem value="UPI">UPI</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-1">
+                  <Label>Paid Amount</Label>
+                  <Input type="number" value={paidAmount} onChange={(e) => setPaidAmount(e.target.value)} />
+                </div>
+              </div>
+
+              <div className="rounded border p-3 text-sm">
+                <div className="flex justify-between"><span>Subtotal</span><span>Rs {subtotal.toFixed(2)}</span></div>
+                <div className="flex justify-between"><span>Total</span><span className="font-semibold">Rs {total.toFixed(2)}</span></div>
+              </div>
+
+              <Button onClick={createBill} disabled={saving} className="w-full">
+                {saving ? "Saving..." : "Create Bill"}
+              </Button>
+            </div>
+          </DialogContent>
+        </Dialog>
+      </div>
+
+      <Dialog open={editOpen} onOpenChange={setEditOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Update Bill Payment</DialogTitle>
+            <DialogDescription>
+              {editingBill ? `${editingBill.patientName} • Bill ${editingBill.id.slice(-6)}` : "Update payment details"}
+            </DialogDescription>
+          </DialogHeader>
+          {editingBill && (
+            <div className="space-y-4">
+              <div className="rounded border p-3 text-sm space-y-1">
+                <div className="flex justify-between"><span>Total</span><span>Rs {editingBill.totalAmount.toFixed(2)}</span></div>
+                <div className="flex justify-between"><span>Already Paid</span><span>Rs {editingBill.paidAmount.toFixed(2)}</span></div>
+                <div className="flex justify-between font-medium"><span>Current Balance</span><span>Rs {editingBill.balanceAmount.toFixed(2)}</span></div>
+              </div>
+
+              <div className="space-y-1">
+                <Label>Payment Method</Label>
+                <Select
+                  value={editPaymentMethod}
+                  onValueChange={(value) => {
+                    setEditPaymentMethod(value)
+                    if (value === "Cash" && editingBill) {
+                      setEditPaidAmount(String(projectedTotal))
+                    }
+                  }}
+                >
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="Cash">Cash</SelectItem>
+                    <SelectItem value="Online">Online</SelectItem>
+                    <SelectItem value="Card">Card</SelectItem>
+                    <SelectItem value="UPI">UPI</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="space-y-1">
+                <Label>Paid Amount (total)</Label>
+                <Input
+                  type="number"
+                  min={0}
+                  max={projectedTotal}
+                  value={editPaidAmount}
+                  disabled={editPaymentMethod === "Cash"}
+                  onChange={(e) => setEditPaidAmount(e.target.value)}
+                />
+                {editPaymentMethod === "Cash" && (
+                  <p className="text-xs text-muted-foreground">Cash collection requires full payment.</p>
+                )}
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <Label>Tax</Label>
+                  <Input type="number" value={editTax} onChange={(e) => setEditTax(e.target.value)} />
+                </div>
+                <div className="space-y-1">
+                  <Label>Discount</Label>
+                  <Input type="number" value={editDiscount} onChange={(e) => setEditDiscount(e.target.value)} />
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <Label>Add Common Charges</Label>
+                <div className="grid grid-cols-[1fr_auto] gap-2">
+                  <Select value={editCommonCharge} onValueChange={setEditCommonCharge}>
+                    <SelectTrigger><SelectValue placeholder="Select common charge" /></SelectTrigger>
+                    <SelectContent>
+                      {COMMON_EXTRA_CHARGES.map((item) => (
+                        <SelectItem key={item.description} value={item.description}>
+                          {item.description} - Rs {item.amount}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <Button variant="outline" onClick={addCommonExtra} disabled={!editCommonCharge}>Add</Button>
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <Label>Add Custom Charge</Label>
+                <div className="grid grid-cols-[1fr_120px_auto] gap-2">
+                  <Input
+                    placeholder="Description"
+                    value={editCustomLabel}
+                    onChange={(e) => setEditCustomLabel(e.target.value)}
+                  />
+                  <Input
+                    type="number"
+                    placeholder="Amount"
+                    value={editCustomAmount}
+                    onChange={(e) => setEditCustomAmount(e.target.value)}
+                  />
+                  <Button variant="outline" onClick={addCustomExtra}>Add</Button>
+                </div>
+              </div>
+
+              {extraItems.length > 0 && (
+                <div className="space-y-2 rounded border p-3">
+                  <div className="text-sm font-medium">Extra items to add</div>
+                  {extraItems.map((item, idx) => (
+                    <div key={`${item.description}-${idx}`} className="flex items-center justify-between text-sm">
+                      <span>{item.description}</span>
+                      <div className="flex items-center gap-2">
+                        <span>Rs {item.amount.toFixed(2)}</span>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => setExtraItems((prev) => prev.filter((_, i) => i !== idx))}
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </Button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <div className="rounded border p-3 text-sm space-y-1">
+                <div className="flex justify-between"><span>Base Subtotal</span><span>Rs {editingBill.subtotal.toFixed(2)}</span></div>
+                <div className="flex justify-between"><span>Extra Charges</span><span>Rs {extraItemsTotal.toFixed(2)}</span></div>
+                <div className="flex justify-between font-medium"><span>Projected Total</span><span>Rs {projectedTotal.toFixed(2)}</span></div>
+              </div>
+
+              <Button onClick={updateBillPayment} disabled={saving} className="w-full">
+                {saving ? "Saving..." : "Save Payment"}
+              </Button>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <Receipt className="h-5 w-5" />
+            Billing History
+          </CardTitle>
+          <CardDescription>Live records from billing API</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <div className="relative mb-4">
+            <Search className="absolute left-2 top-2.5 h-4 w-4 text-muted-foreground" />
+            <Input
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              placeholder="Search by patient or status..."
+              className="pl-8"
+            />
+          </div>
+
+          {loading ? (
+            <div className="flex items-center justify-center py-8 text-muted-foreground">
+              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+              Loading bills...
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Date</TableHead>
+                    <TableHead>Patient</TableHead>
+                    <TableHead>Subtotal</TableHead>
+                    <TableHead>Total</TableHead>
+                    <TableHead>Paid</TableHead>
+                    <TableHead>Balance</TableHead>
+                    <TableHead>Status</TableHead>
+                    <TableHead>Payment</TableHead>
+                    <TableHead>Actions</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {filteredBills.map((bill) => (
+                    <TableRow key={bill.id}>
+                      <TableCell>{new Date(bill.date).toLocaleDateString()}</TableCell>
+                      <TableCell className="font-medium">{bill.patientName}</TableCell>
+                      <TableCell>Rs {bill.subtotal.toFixed(2)}</TableCell>
+                      <TableCell>Rs {bill.totalAmount.toFixed(2)}</TableCell>
+                      <TableCell>Rs {bill.paidAmount.toFixed(2)}</TableCell>
+                      <TableCell>Rs {bill.balanceAmount.toFixed(2)}</TableCell>
+                      <TableCell>
+                        <Badge variant={bill.status === "Paid" ? "default" : "secondary"}>{bill.status}</Badge>
+                      </TableCell>
+                      <TableCell>{bill.paymentMethod}</TableCell>
+                      <TableCell>
+                        <Button size="sm" variant="outline" onClick={() => openPaymentDialog(bill)}>
+                          Collect Payment
+                        </Button>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+              {filteredBills.length === 0 && (
+                <div className="text-center py-8 text-muted-foreground">No bills found.</div>
+              )}
+            </div>
+          )}
+        </CardContent>
+      </Card>
+    </div>
+  )
+}

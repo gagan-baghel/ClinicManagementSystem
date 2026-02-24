@@ -1,0 +1,180 @@
+"use client"
+
+import { useEffect, useState } from "react"
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { CreateUserDialog } from "@/components/users/create-user-dialog"
+import { UserList } from "@/components/users/user-list"
+import { Users, UserPlus } from "lucide-react"
+import { Skeleton } from "@/components/ui/skeleton"
+
+interface User {
+    id: string
+    name: string
+    email: string
+    role: string
+    isActive: boolean
+    lastLoginAt: Date | null
+    createdAt: Date
+}
+
+export default function UsersPage() {
+    const [users, setUsers] = useState<User[]>([])
+    const [loading, setLoading] = useState(true)
+    const [activeTab, setActiveTab] = useState("all")
+
+    const fetchUsers = async () => {
+        try {
+            setLoading(true)
+            const response = await fetch("/api/users")
+            if (response.ok) {
+                const data = await response.json()
+                setUsers(data.users)
+            }
+        } catch (error) {
+            console.error("Error fetching users:", error)
+        } finally {
+            setLoading(false)
+        }
+    }
+
+    useEffect(() => {
+        fetchUsers()
+    }, [])
+
+    const filterUsers = (role?: string, status?: string) => {
+        return users.filter((user) => {
+            if (role && user.role !== role) return false
+            if (status === "active" && !user.isActive) return false
+            if (status === "inactive" && user.isActive) return false
+            return true
+        })
+    }
+
+    const allUsers = filterUsers()
+    const admins = filterUsers("admin")
+    const doctors = filterUsers("doctor")
+    const receptionists = filterUsers("receptionist")
+    const activeUsers = filterUsers(undefined, "active")
+    const inactiveUsers = filterUsers(undefined, "inactive")
+
+    return (
+        <div className="space-y-6">
+            <div className="flex items-center justify-between">
+                <div>
+                    <h1 className="text-3xl font-bold tracking-tight">User Management</h1>
+                    <p className="text-muted-foreground">
+                        Manage admins, doctors, and receptionists in your clinic
+                    </p>
+                </div>
+                <CreateUserDialog onUserCreated={fetchUsers} />
+            </div>
+
+            <div className="grid gap-4 md:grid-cols-4">
+                <Card>
+                    <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+                        <CardTitle className="text-sm font-medium">Total Users</CardTitle>
+                        <Users className="h-4 w-4 text-muted-foreground" />
+                    </CardHeader>
+                    <CardContent>
+                        <div className="text-2xl font-bold">{allUsers.length}</div>
+                        <p className="text-xs text-muted-foreground">
+                            {activeUsers.length} active
+                        </p>
+                    </CardContent>
+                </Card>
+
+                <Card>
+                    <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+                        <CardTitle className="text-sm font-medium">Doctors</CardTitle>
+                        <UserPlus className="h-4 w-4 text-muted-foreground" />
+                    </CardHeader>
+                    <CardContent>
+                        <div className="text-2xl font-bold">{doctors.length}</div>
+                        <p className="text-xs text-muted-foreground">
+                            {doctors.filter((d) => d.isActive).length} active
+                        </p>
+                    </CardContent>
+                </Card>
+
+                <Card>
+                    <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+                        <CardTitle className="text-sm font-medium">Receptionists</CardTitle>
+                        <UserPlus className="h-4 w-4 text-muted-foreground" />
+                    </CardHeader>
+                    <CardContent>
+                        <div className="text-2xl font-bold">{receptionists.length}</div>
+                        <p className="text-xs text-muted-foreground">
+                            {receptionists.filter((r) => r.isActive).length} active
+                        </p>
+                    </CardContent>
+                </Card>
+
+                <Card>
+                    <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+                        <CardTitle className="text-sm font-medium">Inactive</CardTitle>
+                        <Users className="h-4 w-4 text-muted-foreground" />
+                    </CardHeader>
+                    <CardContent>
+                        <div className="text-2xl font-bold">{inactiveUsers.length}</div>
+                        <p className="text-xs text-muted-foreground">
+                            Deactivated accounts
+                        </p>
+                    </CardContent>
+                </Card>
+            </div>
+
+            <Card>
+                <CardHeader>
+                    <CardTitle>Users</CardTitle>
+                    <CardDescription>
+                        View and manage all system users
+                    </CardDescription>
+                </CardHeader>
+                <CardContent>
+                    <Tabs value={activeTab} onValueChange={setActiveTab}>
+                        <TabsList>
+                            <TabsTrigger value="all">All Users</TabsTrigger>
+                            <TabsTrigger value="admins">Admins</TabsTrigger>
+                            <TabsTrigger value="doctors">Doctors</TabsTrigger>
+                            <TabsTrigger value="receptionists">Receptionists</TabsTrigger>
+                            <TabsTrigger value="active">Active</TabsTrigger>
+                            <TabsTrigger value="inactive">Inactive</TabsTrigger>
+                        </TabsList>
+
+                        <div className="mt-4">
+                            {loading ? (
+                                <div className="space-y-2">
+                                    <Skeleton className="h-12 w-full" />
+                                    <Skeleton className="h-12 w-full" />
+                                    <Skeleton className="h-12 w-full" />
+                                </div>
+                            ) : (
+                                <>
+                                    <TabsContent value="all" className="m-0">
+                                        <UserList users={allUsers} onUserUpdated={fetchUsers} />
+                                    </TabsContent>
+                                    <TabsContent value="admins" className="m-0">
+                                        <UserList users={admins} onUserUpdated={fetchUsers} />
+                                    </TabsContent>
+                                    <TabsContent value="doctors" className="m-0">
+                                        <UserList users={doctors} onUserUpdated={fetchUsers} />
+                                    </TabsContent>
+                                    <TabsContent value="receptionists" className="m-0">
+                                        <UserList users={receptionists} onUserUpdated={fetchUsers} />
+                                    </TabsContent>
+                                    <TabsContent value="active" className="m-0">
+                                        <UserList users={activeUsers} onUserUpdated={fetchUsers} />
+                                    </TabsContent>
+                                    <TabsContent value="inactive" className="m-0">
+                                        <UserList users={inactiveUsers} onUserUpdated={fetchUsers} />
+                                    </TabsContent>
+                                </>
+                            )}
+                        </div>
+                    </Tabs>
+                </CardContent>
+            </Card>
+        </div>
+    )
+}

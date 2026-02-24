@@ -1,0 +1,147 @@
+"use client"
+
+import { useState } from "react"
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { Button } from "@/components/ui/button"
+import { Badge } from "@/components/ui/badge"
+import { MoreHorizontal, UserCheck, UserX } from "lucide-react"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
+import { UserStatusBadge } from "./user-status-badge"
+import { useToast } from "@/hooks/use-toast"
+import { formatDistanceToNow } from "date-fns"
+
+interface User {
+    id: string
+    name: string
+    email: string
+    role: string
+    isActive: boolean
+    lastLoginAt: Date | null
+    createdAt: Date
+}
+
+interface UserListProps {
+    users: User[]
+    onUserUpdated: () => void
+}
+
+export function UserList({ users, onUserUpdated }: UserListProps) {
+    const [loading, setLoading] = useState<string | null>(null)
+    const { toast } = useToast()
+
+    const toggleUserStatus = async (userId: string, currentStatus: boolean) => {
+        setLoading(userId)
+        try {
+            const response = await fetch(`/api/users/${userId}`, {
+                method: "PATCH",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ isActive: !currentStatus }),
+            })
+
+            if (!response.ok) {
+                const data = await response.json()
+                throw new Error(data.error || "Failed to update user")
+            }
+
+            toast({
+                title: "User updated",
+                description: `User has been ${!currentStatus ? "activated" : "deactivated"}.`,
+            })
+
+            onUserUpdated()
+        } catch (error: any) {
+            toast({
+                title: "Error",
+                description: error.message || "Failed to update user",
+                variant: "destructive",
+            })
+        } finally {
+            setLoading(null)
+        }
+    }
+
+    const getRoleBadgeVariant = (role: string) => {
+        if (role === "admin") return "destructive"
+        if (role === "doctor") return "default"
+        return "secondary"
+    }
+
+    return (
+        <div className="rounded-md border">
+            <Table>
+                <TableHeader>
+                    <TableRow>
+                        <TableHead>Name</TableHead>
+                        <TableHead>Email</TableHead>
+                        <TableHead>Role</TableHead>
+                        <TableHead>Status</TableHead>
+                        <TableHead>Last Login</TableHead>
+                        <TableHead className="text-right">Actions</TableHead>
+                    </TableRow>
+                </TableHeader>
+                <TableBody>
+                    {users.length === 0 ? (
+                        <TableRow>
+                            <TableCell colSpan={6} className="text-center text-muted-foreground">
+                                No users found
+                            </TableCell>
+                        </TableRow>
+                    ) : (
+                        users.map((user) => (
+                            <TableRow key={user.id}>
+                                <TableCell className="font-medium">{user.name}</TableCell>
+                                <TableCell>{user.email}</TableCell>
+                                <TableCell>
+                                    <Badge variant={getRoleBadgeVariant(user.role)}>
+                                        {user.role.charAt(0).toUpperCase() + user.role.slice(1)}
+                                    </Badge>
+                                </TableCell>
+                                <TableCell>
+                                    <UserStatusBadge isActive={user.isActive} />
+                                </TableCell>
+                                <TableCell className="text-muted-foreground">
+                                    {user.lastLoginAt
+                                        ? formatDistanceToNow(new Date(user.lastLoginAt), { addSuffix: true })
+                                        : "Never"}
+                                </TableCell>
+                                <TableCell className="text-right">
+                                    <DropdownMenu>
+                                        <DropdownMenuTrigger asChild>
+                                            <Button
+                                                variant="ghost"
+                                                size="sm"
+                                                disabled={loading === user.id}
+                                            >
+                                                <MoreHorizontal className="h-4 w-4" />
+                                            </Button>
+                                        </DropdownMenuTrigger>
+                                        <DropdownMenuContent align="end">
+                                            <DropdownMenuLabel>Actions</DropdownMenuLabel>
+                                            <DropdownMenuSeparator />
+                                            <DropdownMenuItem
+                                                onClick={() => toggleUserStatus(user.id, user.isActive)}
+                                                disabled={loading === user.id}
+                                            >
+                                                {user.isActive ? (
+                                                    <>
+                                                        <UserX className="mr-2 h-4 w-4" />
+                                                        Deactivate
+                                                    </>
+                                                ) : (
+                                                    <>
+                                                        <UserCheck className="mr-2 h-4 w-4" />
+                                                        Activate
+                                                    </>
+                                                )}
+                                            </DropdownMenuItem>
+                                        </DropdownMenuContent>
+                                    </DropdownMenu>
+                                </TableCell>
+                            </TableRow>
+                        ))
+                    )}
+                </TableBody>
+            </Table>
+        </div>
+    )
+}

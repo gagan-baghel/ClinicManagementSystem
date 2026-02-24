@@ -1,0 +1,301 @@
+import { NextRequest, NextResponse } from "next/server";
+import { getSession } from "./auth";
+import db from "./db";
+
+// Permission definitions
+type Permission = 
+  | "patients:read"
+  | "patients:write"
+  | "appointments:read"
+  | "appointments:write"
+  | "appointments:checkin"
+  | "services:read"
+  | "services:write"
+  | "encounters:read"
+  | "encounters:write"
+  | "prescriptions:read"
+  | "prescriptions:write"
+  | "billing:read"
+  | "billing:write"
+  | "reports:read"
+  | "settings:read"
+  | "settings:write"
+  | "audit:read";
+
+// Role-based permissions
+const ROLE_PERMISSIONS: Record<string, Permission[]> = {
+  admin: [
+    "patients:read",
+    "patients:write",
+    "appointments:read",
+    "appointments:write",
+    "appointments:checkin",
+    "services:read",
+    "services:write",
+    "encounters:read",
+    "encounters:write",
+    "prescriptions:read",
+    "prescriptions:write",
+    "billing:read",
+    "billing:write",
+    "reports:read",
+    "settings:read",
+    "settings:write",
+    "audit:read",
+  ],
+  doctor: [
+    "patients:read",
+    "appointments:read",
+    "appointments:write",
+    "services:read",
+    "encounters:read",
+    "encounters:write",
+    "prescriptions:read",
+    "prescriptions:write",
+    "billing:read",
+    "reports:read",
+  ],
+  receptionist: [
+    "patients:read",
+    "patients:write",
+    "appointments:read",
+    "appointments:write",
+    "appointments:checkin",
+    "services:read",
+    "billing:read",
+    "billing:write",
+  ],
+};
+
+type AuthenticatedUser = {
+  id: string;
+  name: string;
+  email: string;
+  role: string;
+  clinicId?: string | null;
+};
+
+type AuthCheckResult =
+  | { authorized: true; user: AuthenticatedUser }
+  | { authorized: false; response: NextResponse };
+
+/**
+ * Check if a user has a specific permission
+ */
+export function hasPermission(userRole: string, permission: Permission): boolean {
+  const permissions = ROLE_PERMISSIONS[userRole] || [];
+  return permissions.includes(permission);
+}
+
+/**
+ * Check if a user has any of the specified permissions
+ */
+export function hasAnyPermission(userRole: string, permissions: Permission[]): boolean {
+  return permissions.some(permission => hasPermission(userRole, permission));
+}
+
+/**
+ * Check if a user has all of the specified permissions
+ */
+export function hasAllPermissions(userRole: string, permissions: Permission[]): boolean {
+  return permissions.every(permission => hasPermission(userRole, permission));
+}
+
+/**
+ * Middleware to require authentication
+ */
+export async function requireAuth(request: NextRequest): Promise<AuthCheckResult> {
+  const session = await getSession();
+  
+  if (!session || !session.user?.id) {
+    return {
+      authorized: false,
+      response: NextResponse.json(
+        { error: "Unauthorized - Please login" },
+        { status: 401 }
+      ),
+    };
+  }
+
+  let dbUser: {
+    id: string;
+    name: string;
+    email: string;
+    role: string;
+    clinicId: string | null;
+    isActive: boolean;
+  } | null = null;
+
+  try {
+    dbUser = await db.user.findUnique({
+      where: { id: session.user.id },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        role: true,
+        clinicId: true,
+        isActive: true,
+      },
+    });
+  } catch (error) {
+    console.error("Auth user lookup failed:", error);
+    return {
+      authorized: false,
+      response: NextResponse.json(
+        { error: "Authentication service unavailable. Please retry." },
+        { status: 503 }
+      ),
+    };
+  }
+
+  if (!dbUser || !dbUser.isActive) {
+    return {
+      authorized: false,
+      response: NextResponse.json(
+        { error: "Unauthorized - Account inactive or not found" },
+        { status: 401 }
+      ),
+    };
+  }
+
+  return {
+    authorized: true,
+    user: {
+      id: dbUser.id,
+      name: dbUser.name,
+      email: dbUser.email,
+      role: dbUser.role,
+      clinicId: dbUser.clinicId,
+    },
+  };
+}
+
+/**
+ * Middleware to require specific permission
+ */
+export async function requirePermission(
+  request: NextRequest,
+  permission: Permission
+): Promise<AuthCheckResult> {
+  const authResult = await requireAuth(request);
+  
+  if (!authResult.authorized) {
+    return authResult;
+  }
+
+  const user = authResult.user!;
+  
+  if (!hasPermission(user.role, permission)) {
+    return {
+      authorized: false,
+      response: NextResponse.json(
+        { error: "Forbidden - Insufficient permissions" },
+        { status: 403 }
+      ),
+    };
+  }
+
+  return {
+    authorized: true,
+    user,
+  };
+}
+
+/**
+ * Middleware to require any of the specified permissions
+ */
+export async function requireAnyPermission(
+  request: NextRequest,
+  permissions: Permission[]
+): Promise<AuthCheckResult> {
+  const authResult = await requireAuth(request);
+  
+  if (!authResult.authorized) {
+    return authResult;
+  }
+
+  const user = authResult.user!;
+  
+  if (!hasAnyPermission(user.role, permissions)) {
+    return {
+      authorized: false,
+      response: NextResponse.json(
+        { error: "Forbidden - Insufficient permissions" },
+        { status: 403 }
+      ),
+    };
+  }
+
+  return {
+    authorized: true,
+    user,
+  };
+}
+
+/**
+ * Helper to validate request body against a Zod schema
+ */
+export async function validateRequestBody<T>(
+  request: NextRequest,
+  schema: any
+): Promise<{ success: true; data: T } | { success: false; response: NextResponse }> {
+  try {
+    const body = await request.json();
+    const result = schema.safeParse(body);
+
+    if (!result.success) {
+      return {
+        success: false,
+        response: NextResponse.json(
+          {
+            error: "Validation failed",
+            details: result.error.errors.map((err: { path: Array<string | number>; message: string }) => ({
+              field: err.path.join("."),
+              message: err.message,
+            })),
+          },
+          { status: 400 }
+        ),
+      };
+    }
+
+    return {
+      success: true,
+      data: result.data,
+    };
+  } catch (error) {
+    return {
+      success: false,
+      response: NextResponse.json(
+        { error: "Invalid JSON body" },
+        { status: 400 }
+      ),
+    };
+  }
+}
+
+/**
+ * Helper to get client IP address
+ */
+export function getClientIp(request: NextRequest): string {
+  const forwarded = request.headers.get("x-forwarded-for");
+  const realIp = request.headers.get("x-real-ip");
+  
+  if (forwarded) {
+    return forwarded.split(",")[0].trim();
+  }
+  
+  if (realIp) {
+    return realIp;
+  }
+  
+  return "unknown";
+}
+
+/**
+ * Helper to get user agent
+ */
+export function getUserAgent(request: NextRequest): string {
+  return request.headers.get("user-agent") || "unknown";
+}

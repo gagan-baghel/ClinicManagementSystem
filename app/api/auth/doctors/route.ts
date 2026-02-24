@@ -1,0 +1,36 @@
+import { NextRequest, NextResponse } from "next/server";
+import { requireAnyPermission } from "@/lib/rbac";
+import db from "@/lib/db";
+
+export async function GET(request: NextRequest) {
+    const authResult = await requireAnyPermission(request, ["appointments:read", "appointments:write"]);
+    if (!authResult.authorized) {
+        return authResult.response;
+    }
+
+    try {
+        const doctors = await db.user.findMany({
+            where: {
+                role: "doctor",
+                isActive: true,
+            },
+            select: {
+                id: true,
+                name: true,
+                email: true,
+            },
+            orderBy: {
+                name: "asc",
+            },
+        });
+
+        return NextResponse.json(doctors);
+    } catch (error) {
+        console.error("Get doctors error:", error);
+
+        return NextResponse.json(
+            { error: "Failed to fetch doctors" },
+            { status: 500 }
+        );
+    }
+}
