@@ -26,7 +26,7 @@ export default function QueuePage() {
   if (user.role === "doctor") {
     return (
       <Tabs defaultValue="queue" className="space-y-4">
-        <TabsList>
+        <TabsList className="h-auto grid w-full max-w-sm grid-cols-2 gap-1">
           <TabsTrigger value="queue">Queue</TabsTrigger>
           <TabsTrigger value="history">History</TabsTrigger>
         </TabsList>

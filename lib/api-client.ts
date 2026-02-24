@@ -293,6 +293,7 @@ export const api = {
         },
         getById: (id: string) => apiClient.get(`/prescriptions/${id}`),
         create: (data: any) => apiClient.post('/prescriptions', data),
+        update: (id: string, data: any) => apiClient.patch(`/prescriptions/${id}`, data),
     },
 
     // Encounters

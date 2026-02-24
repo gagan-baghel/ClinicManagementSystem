@@ -12,6 +12,8 @@ import { SystemStatusBanner } from "@/components/system/system-status-banner"
 import { MENU_ITEMS } from "@/config/roles"
 import { cn } from "@/lib/utils"
 import { ThemeToggle } from "@/components/layout/theme-toggle"
+import { BrandBadge } from "@/components/layout/brand-badge"
+import { brandConfig } from "@/config/brand"
 
 export default function DashboardLayout({
   children,
@@ -93,9 +95,14 @@ export default function DashboardLayout({
               <Menu className="h-5 w-5" />
             </Button>
 
-            <div className="flex-1">
-              <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-primary/80 dark:text-blue-200/85">MediFlow</p>
-              <h1 className="text-xl font-semibold capitalize text-foreground">{getCurrentView().replace("-", " ")}</h1>
+            <div className="flex flex-1 items-center gap-3">
+              <BrandBadge compact iconSize="sm" />
+              <div>
+                <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-primary/80 dark:text-blue-200/85">
+                  {brandConfig.name}
+                </p>
+                <h1 className="text-xl font-semibold capitalize text-foreground">{getCurrentView().replace("-", " ")}</h1>
+              </div>
             </div>
 
             <div className="rounded-full border border-primary/20 bg-primary/5 px-3 py-1 text-sm text-primary dark:border-blue-400/30 dark:bg-blue-500/10 dark:text-blue-100">

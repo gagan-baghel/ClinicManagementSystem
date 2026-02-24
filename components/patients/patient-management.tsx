@@ -1,12 +1,13 @@
 "use client"
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import Link from "next/link"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import { Search, Edit, Phone, Loader2 } from "lucide-react"
+import { Search, Edit, Phone, Loader2, FileText } from "lucide-react"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -58,6 +59,7 @@ export function PatientManagement({ user }: PatientManagementProps) {
   })
 
   const canWrite = user.role !== "doctor"
+  const isDoctor = user.role === "doctor"
 
   const fetchPatients = useCallback(async () => {
     const currentRequest = ++requestSeq.current
@@ -199,7 +201,11 @@ export function PatientManagement({ user }: PatientManagementProps) {
       <div className="flex items-center justify-between gap-4">
         <div>
           <h2 className="text-2xl font-bold tracking-tight">Patients</h2>
-          <p className="text-muted-foreground">View and edit patient records. New patients are added from Add Patient page.</p>
+          <p className="text-muted-foreground">
+            {isDoctor
+              ? "Search patients and open diagnosis/consultation history."
+              : "View and edit patient records. New patients are added from Add Patient page."}
+          </p>
         </div>
       </div>
 
@@ -244,11 +250,11 @@ export function PatientManagement({ user }: PatientManagementProps) {
                   <TableRow>
                     <TableHead>Name</TableHead>
                     <TableHead>Age/Gender</TableHead>
-                    <TableHead>Contact</TableHead>
-                    <TableHead>Blood Group</TableHead>
-                    <TableHead>Status</TableHead>
+                    {!isDoctor && <TableHead>Contact</TableHead>}
+                    {!isDoctor && <TableHead>Blood Group</TableHead>}
+                    {!isDoctor && <TableHead>Status</TableHead>}
                     <TableHead>Last Visit</TableHead>
-                    {canWrite && <TableHead>Actions</TableHead>}
+                    <TableHead>Actions</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -256,23 +262,35 @@ export function PatientManagement({ user }: PatientManagementProps) {
                     <TableRow key={patient.id}>
                       <TableCell className="font-medium">{patient.name}</TableCell>
                       <TableCell>{patient.age} / {patient.gender}</TableCell>
-                      <TableCell className="flex items-center gap-1">
-                        <Phone className="h-3 w-3" />
-                        {patient.phone}
-                      </TableCell>
-                      <TableCell>{patient.bloodGroup || "-"}</TableCell>
-                      <TableCell>
-                        <Badge variant={patient.status === "Active" ? "default" : "secondary"}>{patient.status}</Badge>
-                      </TableCell>
-                      <TableCell>{new Date(patient.lastVisit).toLocaleDateString()}</TableCell>
-                      {canWrite && (
+                      {!isDoctor && (
+                        <TableCell className="flex items-center gap-1">
+                          <Phone className="h-3 w-3" />
+                          {patient.phone}
+                        </TableCell>
+                      )}
+                      {!isDoctor && <TableCell>{patient.bloodGroup || "-"}</TableCell>}
+                      {!isDoctor && (
                         <TableCell>
+                          <Badge variant={patient.status === "Active" ? "default" : "secondary"}>{patient.status}</Badge>
+                        </TableCell>
+                      )}
+                      <TableCell>{new Date(patient.lastVisit).toLocaleDateString()}</TableCell>
+                      <TableCell>
+                        <div className="flex flex-wrap gap-2">
+                          <Button asChild size="sm">
+                            <Link href={`/patients/${patient.id}`}>
+                              <FileText className="h-4 w-4 mr-1" />
+                              View Details
+                            </Link>
+                          </Button>
+                          {canWrite && (
                           <Button size="sm" variant="outline" onClick={() => openEdit(patient)}>
                             <Edit className="h-4 w-4 mr-1" />
                             Edit
                           </Button>
-                        </TableCell>
-                      )}
+                          )}
+                        </div>
+                      </TableCell>
                     </TableRow>
                   ))}
                 </TableBody>

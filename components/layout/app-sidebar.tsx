@@ -2,7 +2,7 @@
 
 import Link from "next/link"
 import { usePathname } from "next/navigation"
-import { Stethoscope, X, LogOut } from "lucide-react"
+import { X, LogOut } from "lucide-react"
 
 import { useState } from "react"
 import { ConfirmationModal } from "@/components/shared/confirmation-modal"
@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
 import { User } from "@/types"
 import { MENU_ITEMS } from "@/config/roles"
+import { BrandBadge } from "@/components/layout/brand-badge"
 
 interface AppSidebarProps {
   user: User
@@ -53,15 +54,13 @@ export function AppSidebar({ user, activeView, onLogout, isMobile, isOpen, onClo
     <div className="flex h-full flex-col border-r border-sidebar-border/60 bg-sidebar text-sidebar-foreground">
       {/* Header */}
       <div className="flex items-center justify-between border-b border-sidebar-border/60 p-4">
-        <div className="flex items-center gap-3">
-          <div className="rounded-lg bg-white/15 p-2">
-            <Stethoscope className="h-5 w-5 text-white" />
-          </div>
-          <div>
-            <h2 className="font-semibold text-white">MediFlow</h2>
-            <p className="text-xs capitalize text-sidebar-foreground/75">{user.role} Panel</p>
-          </div>
-        </div>
+        <BrandBadge
+          subtitle={`${user.role} Panel`}
+          iconContainerClassName="bg-white/15"
+          fallbackIconClassName="text-white"
+          nameClassName="text-white"
+          subtitleClassName="capitalize text-sidebar-foreground/75"
+        />
 
         {/* Close button for mobile */}
         {isMobile && (

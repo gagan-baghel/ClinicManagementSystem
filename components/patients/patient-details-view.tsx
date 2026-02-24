@@ -5,10 +5,11 @@ import { useRouter } from "next/navigation"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import { ArrowLeft, Loader2 } from "lucide-react"
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { ArrowLeft, ClipboardList, Loader2, Pill } from "lucide-react"
 import { api } from "@/lib/api-client"
 import { useToast } from "@/hooks/use-toast"
+import { useAuth } from "@/contexts/AuthContext"
 
 interface PatientDetailsViewProps {
   patientId: string
@@ -17,8 +18,10 @@ interface PatientDetailsViewProps {
 export function PatientDetailsView({ patientId }: PatientDetailsViewProps) {
   const router = useRouter()
   const { toast } = useToast()
+  const { user } = useAuth()
   const [loading, setLoading] = useState(true)
   const [patient, setPatient] = useState<any>(null)
+  const [selectedVisit, setSelectedVisit] = useState<any | null>(null)
 
   useEffect(() => {
     const loadPatient = async () => {
@@ -39,10 +42,14 @@ export function PatientDetailsView({ patientId }: PatientDetailsViewProps) {
     loadPatient()
   }, [patientId, toast])
 
-  const recentEncounters = useMemo(() => {
+  const encounterHistory = useMemo(() => {
     if (!patient?.encounters || !Array.isArray(patient.encounters)) return []
-    return patient.encounters.slice(0, 5)
+    return [...patient.encounters].sort(
+      (a, b) => new Date(b.encounterDate || b.updatedAt).getTime() - new Date(a.encounterDate || a.updatedAt).getTime(),
+    )
   }, [patient])
+
+  const isDoctor = user?.role === "doctor"
 
   if (loading) {
     return (
@@ -61,8 +68,10 @@ export function PatientDetailsView({ patientId }: PatientDetailsViewProps) {
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <div>
-          <h2 className="text-2xl font-bold tracking-tight">Patient Details</h2>
-          <p className="text-muted-foreground">Comprehensive profile and visit history</p>
+          <h2 className="text-2xl font-bold tracking-tight">{isDoctor ? "Patient Clinical History" : "Patient Details"}</h2>
+          <p className="text-muted-foreground">
+            {isDoctor ? "Diagnosis and consultation records for this patient." : "Comprehensive profile and visit history"}
+          </p>
         </div>
         <Button variant="outline" onClick={() => router.push("/patients")}>
           <ArrowLeft className="h-4 w-4 mr-2" />
@@ -72,81 +81,190 @@ export function PatientDetailsView({ patientId }: PatientDetailsViewProps) {
 
       <Card>
         <CardHeader>
-          <CardTitle>{patient.name}</CardTitle>
-          <CardDescription>
-            {patient.gender} • {patient.age} years • {patient.phone}
-          </CardDescription>
+          <CardTitle>Visit Wise Prescription History</CardTitle>
+          <CardDescription>Each card is one visit. Open View Details for full A-to-Z information.</CardDescription>
         </CardHeader>
         <CardContent>
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 text-sm">
-            <div><span className="font-medium">Blood Group:</span> {patient.bloodGroup || "Not specified"}</div>
-            <div><span className="font-medium">Status:</span> <Badge variant={patient.status === "Active" ? "default" : "secondary"}>{patient.status}</Badge></div>
-            <div><span className="font-medium">Last Visit:</span> {patient.lastVisit ? new Date(patient.lastVisit).toLocaleDateString() : "-"}</div>
-            <div><span className="font-medium">Address:</span> {patient.address || "-"}</div>
-          </div>
-
-          <div className="mt-4 rounded border p-3 text-sm">
-            <div className="font-medium mb-1">Insurance</div>
-            {patient.insuranceInfo?.provider ? (
-              <div className="space-y-1 text-muted-foreground">
-                <div><span className="font-medium text-foreground">Provider:</span> {patient.insuranceInfo.provider}</div>
-                <div><span className="font-medium text-foreground">Policy Number:</span> {patient.insuranceInfo.policyNumber || "-"}</div>
-                <div><span className="font-medium text-foreground">Valid Until:</span> {patient.insuranceInfo.validUntil ? new Date(patient.insuranceInfo.validUntil).toLocaleDateString() : "-"}</div>
-              </div>
-            ) : (
-              <div className="text-muted-foreground">No insurance details on file.</div>
-            )}
-          </div>
-
-          <div className="mt-4">
-            <span className="font-medium text-sm">Allergies:</span>
-            <div className="flex flex-wrap gap-2 mt-2">
-              {(patient.allergies || []).length > 0 ? (
-                (patient.allergies || []).map((a: string, i: number) => (
-                  <Badge key={`${a}-${i}`} variant="destructive">{a}</Badge>
-                ))
-              ) : (
-                <span className="text-sm text-muted-foreground">No known allergies</span>
-              )}
-            </div>
-          </div>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle>Previous Visit Details</CardTitle>
-          <CardDescription>Latest consultation/diagnosis records</CardDescription>
-        </CardHeader>
-        <CardContent>
-          {recentEncounters.length === 0 ? (
+          {encounterHistory.length === 0 ? (
             <div className="text-muted-foreground">No previous encounter history.</div>
           ) : (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Date</TableHead>
-                  <TableHead>Doctor</TableHead>
-                  <TableHead>Chief Complaint</TableHead>
-                  <TableHead>Diagnosis</TableHead>
-                  <TableHead>Status</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {recentEncounters.map((enc: any) => (
-                  <TableRow key={enc.id}>
-                    <TableCell>{new Date(enc.encounterDate || enc.updatedAt).toLocaleDateString()}</TableCell>
-                    <TableCell>{enc.doctor?.name || "-"}</TableCell>
-                    <TableCell>{enc.chiefComplaint || "-"}</TableCell>
-                    <TableCell>{enc.diagnosis || "-"}</TableCell>
-                    <TableCell>{enc.status || "-"}</TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
+            <div className="space-y-3">
+              {encounterHistory.map((enc: any) => (
+                <Card key={enc.id} className="border-border/70">
+                  <CardContent className="pt-4">
+                    <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+                      <div className="space-y-1">
+                        <p className="text-base font-semibold">
+                          Visit: {new Date(enc.encounterDate || enc.updatedAt).toLocaleDateString()}
+                        </p>
+                        <p className="text-sm text-muted-foreground">Doctor: {enc.doctor?.name || "-"}</p>
+                        <p className="text-sm text-muted-foreground">
+                          Prescription: {enc.prescription ? `${enc.prescription.items?.length || 0} medicines` : "Not created"}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <Badge variant={enc.status === "Completed" ? "default" : "secondary"}>{enc.status || "-"}</Badge>
+                        <Button size="sm" onClick={() => setSelectedVisit(enc)}>
+                          View Details
+                        </Button>
+                      </div>
+                    </div>
+                  </CardContent>
+                </Card>
+              ))}
+            </div>
           )}
         </CardContent>
       </Card>
+
+      {!isDoctor && (
+        <Card>
+          <CardHeader>
+            <CardTitle>{patient.name}</CardTitle>
+            <CardDescription>
+              {patient.gender} • {patient.age} years • {patient.phone}
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 text-sm">
+              <div><span className="font-medium">Blood Group:</span> {patient.bloodGroup || "Not specified"}</div>
+              <div><span className="font-medium">Status:</span> <Badge variant={patient.status === "Active" ? "default" : "secondary"}>{patient.status}</Badge></div>
+              <div><span className="font-medium">Last Visit:</span> {patient.lastVisit ? new Date(patient.lastVisit).toLocaleDateString() : "-"}</div>
+              <div><span className="font-medium">Address:</span> {patient.address || "-"}</div>
+            </div>
+
+            <div className="mt-4 rounded border p-3 text-sm">
+              <div className="font-medium mb-1">Insurance</div>
+              {patient.insuranceInfo?.provider ? (
+                <div className="space-y-1 text-muted-foreground">
+                  <div><span className="font-medium text-foreground">Provider:</span> {patient.insuranceInfo.provider}</div>
+                  <div><span className="font-medium text-foreground">Policy Number:</span> {patient.insuranceInfo.policyNumber || "-"}</div>
+                  <div><span className="font-medium text-foreground">Valid Until:</span> {patient.insuranceInfo.validUntil ? new Date(patient.insuranceInfo.validUntil).toLocaleDateString() : "-"}</div>
+                </div>
+              ) : (
+                <div className="text-muted-foreground">No insurance details on file.</div>
+              )}
+            </div>
+
+            <div className="mt-4">
+              <span className="font-medium text-sm">Allergies:</span>
+              <div className="flex flex-wrap gap-2 mt-2">
+                {(patient.allergies || []).length > 0 ? (
+                  (patient.allergies || []).map((a: string, i: number) => (
+                    <Badge key={`${a}-${i}`} variant="destructive">{a}</Badge>
+                  ))
+                ) : (
+                  <span className="text-sm text-muted-foreground">No known allergies</span>
+                )}
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
+      <Dialog open={Boolean(selectedVisit)} onOpenChange={(open) => !open && setSelectedVisit(null)}>
+        <DialogContent className="max-w-3xl">
+          <DialogHeader>
+            <DialogTitle>
+              Visit Details - {selectedVisit ? new Date(selectedVisit.encounterDate || selectedVisit.updatedAt).toLocaleDateString() : ""}
+            </DialogTitle>
+            <DialogDescription>
+              {patient?.name} • {selectedVisit?.doctor?.name || "Doctor not assigned"}
+            </DialogDescription>
+          </DialogHeader>
+
+          {selectedVisit ? (
+            <div className="space-y-5">
+              <div className="rounded-md border p-3">
+                <div className="mb-2 flex items-center gap-2 text-sm font-semibold">
+                  <ClipboardList className="h-4 w-4" />
+                  Consultation
+                </div>
+                <div className="grid gap-3 text-sm md:grid-cols-2">
+                  <div>
+                    <p className="font-medium">Chief Complaint</p>
+                    <p className="text-muted-foreground">{selectedVisit.chiefComplaint || "-"}</p>
+                  </div>
+                  <div>
+                    <p className="font-medium">Diagnosis</p>
+                    <p className="text-muted-foreground">{selectedVisit.diagnosis || "-"}</p>
+                  </div>
+                  <div>
+                    <p className="font-medium">Examination</p>
+                    <p className="text-muted-foreground">{selectedVisit.examination || "-"}</p>
+                  </div>
+                  <div>
+                    <p className="font-medium">Treatment</p>
+                    <p className="text-muted-foreground">{selectedVisit.treatment || "-"}</p>
+                  </div>
+                  <div>
+                    <p className="font-medium">Visit Status</p>
+                    <p className="text-muted-foreground">{selectedVisit.status || "-"}</p>
+                  </div>
+                  <div>
+                    <p className="font-medium">Notes</p>
+                    <p className="text-muted-foreground">{selectedVisit.notes || "-"}</p>
+                  </div>
+                </div>
+              </div>
+
+              <div className="rounded-md border p-3">
+                <div className="mb-2 flex items-center gap-2 text-sm font-semibold">
+                  <Pill className="h-4 w-4" />
+                  Prescription
+                </div>
+                {selectedVisit.prescription ? (
+                  <div className="space-y-3 text-sm">
+                    <div className="grid gap-3 md:grid-cols-2">
+                      <div>
+                        <p className="font-medium">Created On</p>
+                        <p className="text-muted-foreground">
+                          {selectedVisit.prescription.date ? new Date(selectedVisit.prescription.date).toLocaleDateString() : "-"}
+                        </p>
+                      </div>
+                      <div>
+                        <p className="font-medium">Follow Up</p>
+                        <p className="text-muted-foreground">
+                          {selectedVisit.prescription.followUpDate
+                            ? new Date(selectedVisit.prescription.followUpDate).toLocaleDateString()
+                            : "-"}
+                        </p>
+                      </div>
+                    </div>
+                    <div>
+                      <p className="font-medium">Instructions</p>
+                      <p className="text-muted-foreground">{selectedVisit.prescription.instructions || "-"}</p>
+                    </div>
+                    <div>
+                      <p className="font-medium">Pharmacy Notes</p>
+                      <p className="text-muted-foreground">{selectedVisit.prescription.pharmacyNotes || "-"}</p>
+                    </div>
+                    <div>
+                      <p className="font-medium">Medicines ({selectedVisit.prescription.items?.length || 0})</p>
+                      {Array.isArray(selectedVisit.prescription.items) && selectedVisit.prescription.items.length > 0 ? (
+                        <div className="mt-2 space-y-2">
+                          {selectedVisit.prescription.items.map((item: any, idx: number) => (
+                            <div key={item.id || idx} className="rounded-md bg-muted/50 p-2">
+                              <p className="font-medium">{item.medicine || "-"}</p>
+                              <p className="text-xs text-muted-foreground">
+                                Dosage: {item.dosage || "-"} • Frequency: {item.frequency || "-"} • Duration: {item.duration || "-"}
+                              </p>
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <p className="text-muted-foreground">No medicines recorded.</p>
+                      )}
+                    </div>
+                  </div>
+                ) : (
+                  <p className="text-sm text-muted-foreground">No prescription was created for this visit.</p>
+                )}
+              </div>
+            </div>
+          ) : null}
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

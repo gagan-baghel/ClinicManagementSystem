@@ -59,6 +59,7 @@ interface AppointmentRow {
   time: string
   reason: string
   status: AppointmentStatus
+  hasPrescription: boolean
 }
 
 interface AppointmentManagementProps {
@@ -230,6 +231,7 @@ export function AppointmentManagement({ user }: AppointmentManagementProps) {
         time: apt.time,
         reason: apt.reason || "Consultation",
         status: apt.status,
+        hasPrescription: Boolean(apt.encounter?.prescription?.id),
       })),
     )
     setIsLoading(false)
@@ -731,7 +733,7 @@ export function AppointmentManagement({ user }: AppointmentManagementProps) {
                 View Patient
               </Button>
               <Button onClick={() => openPrescription(currentDoctorAppointment)}>
-                Create Prescription
+                {currentDoctorAppointment.hasPrescription ? "Edit Prescription" : "Create Prescription"}
               </Button>
               {currentDoctorAppointment.status === "InProgress" && (
                 <Button
@@ -857,7 +859,7 @@ export function AppointmentManagement({ user }: AppointmentManagementProps) {
                         {user.role === "doctor" ? (
                           <div className="flex gap-2">
                             <Button size="sm" variant="outline" onClick={() => openPrescription(appointment)}>
-                              Create Prescription
+                              {appointment.hasPrescription ? "Edit Prescription" : "Create Prescription"}
                             </Button>
                             {appointment.status === "InProgress" && (
                               <Button

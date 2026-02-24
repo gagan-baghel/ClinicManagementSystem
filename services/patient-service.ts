@@ -59,8 +59,14 @@ export const patientService = {
                 },
                 encounters: {
                     orderBy: { encounterDate: "desc" },
-                    take: 10,
+                    take: 50,
                     include: {
+                        doctor: {
+                            select: {
+                                id: true,
+                                name: true,
+                            },
+                        },
                         prescription: {
                             include: {
                                 items: true,

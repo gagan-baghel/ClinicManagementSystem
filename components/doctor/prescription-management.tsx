@@ -9,7 +9,7 @@ import { Input } from "@/components/ui/input"
 import { Badge } from "@/components/ui/badge"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import { Plus, Download, Eye, Search, Loader2 } from "lucide-react"
+import { Plus, Download, Eye, Search, Loader2, Pencil } from "lucide-react"
 import {
   Dialog,
   DialogContent,
@@ -69,6 +69,15 @@ interface PrescriptionManagementProps {
   doctorId: string
 }
 
+interface PrescriptionFormDraft {
+  symptoms?: string
+  diagnosis?: string
+  medicines?: Medicine[]
+  advice?: string
+  followUpDate?: string
+  notes?: string
+}
+
 function escapeHtml(value: string) {
   return value
     .replace(/&/g, "&amp;")
@@ -83,6 +92,35 @@ function extractDays(duration: string): number {
   return match ? Number.parseInt(match[0], 10) : 0
 }
 
+function mapPrescriptionRow(item: any): PrescriptionRow {
+  return {
+    id: item.id,
+    patientId: item.patientId,
+    patientName: item.patient?.name || "Unknown",
+    patientAge: item.patient?.age || 0,
+    patientContact: item.patient?.phone,
+    patientBloodGroup: item.patient?.bloodGroup,
+    date: item.date,
+    symptoms: item.encounter?.chiefComplaint || "",
+    diagnosis: item.diagnosis,
+    medicines: (item.items || []).map((med: any) => ({
+      id: med.id,
+      name: med.medicine,
+      dosage: med.dosage,
+      frequency: med.frequency,
+      days: extractDays(med.duration),
+    })),
+    advice: item.instructions || "",
+    followUpDate: item.followUpDate ? String(item.followUpDate).split("T")[0] : undefined,
+    notes: item.pharmacyNotes || undefined,
+    appointmentId: item.encounter?.appointmentId || item.encounter?.appointment?.id,
+    appointmentDate: item.encounter?.appointment?.date || undefined,
+    appointmentTime: item.encounter?.appointment?.time || undefined,
+    appointmentReason: item.encounter?.appointment?.reason || undefined,
+    appointmentStatus: item.encounter?.appointment?.status || undefined,
+  }
+}
+
 export function PrescriptionManagement({ doctorId }: PrescriptionManagementProps) {
   const { toast } = useToast()
   const router = useRouter()
@@ -94,6 +132,8 @@ export function PrescriptionManagement({ doctorId }: PrescriptionManagementProps
   const [selectedAppointmentId, setSelectedAppointmentId] = useState(appointmentIdFromQuery || "all")
   const [currentPatient, setCurrentPatient] = useState<QueuePatient | null>(null)
   const [consultationDraft, setConsultationDraft] = useState<{ symptoms?: string; diagnosis?: string; notes?: string } | null>(null)
+  const [formDraft, setFormDraft] = useState<PrescriptionFormDraft | null>(null)
+  const [editingPrescription, setEditingPrescription] = useState<PrescriptionRow | null>(null)
   const [isLoading, setIsLoading] = useState(true)
   const patientIdFromQuery = searchParams.get("patientId") || undefined
 
@@ -111,32 +151,7 @@ export function PrescriptionManagement({ doctorId }: PrescriptionManagementProps
     }
 
     const prescriptionList = Array.isArray(response.data) ? response.data : []
-    const mapped: PrescriptionRow[] = prescriptionList.map((item: any) => ({
-      id: item.id,
-      patientId: item.patientId,
-      patientName: item.patient?.name || "Unknown",
-      patientAge: item.patient?.age || 0,
-      patientContact: item.patient?.phone,
-      patientBloodGroup: item.patient?.bloodGroup,
-      date: item.date,
-      symptoms: item.encounter?.chiefComplaint || "",
-      diagnosis: item.diagnosis,
-      medicines: (item.items || []).map((med: any) => ({
-        id: med.id,
-        name: med.medicine,
-        dosage: med.dosage,
-        frequency: med.frequency,
-        days: extractDays(med.duration),
-      })),
-      advice: item.instructions || "",
-      followUpDate: item.followUpDate || undefined,
-      notes: item.pharmacyNotes || undefined,
-      appointmentId: item.encounter?.appointmentId || item.encounter?.appointment?.id,
-      appointmentDate: item.encounter?.appointment?.date || undefined,
-      appointmentTime: item.encounter?.appointment?.time || undefined,
-      appointmentReason: item.encounter?.appointment?.reason || undefined,
-      appointmentStatus: item.encounter?.appointment?.status || undefined,
-    }))
+    const mapped: PrescriptionRow[] = prescriptionList.map(mapPrescriptionRow)
 
     setPrescriptions(mapped)
     setIsLoading(false)
@@ -161,6 +176,10 @@ export function PrescriptionManagement({ doctorId }: PrescriptionManagementProps
         if (!appointmentRes.error && appointmentRes.data) {
           const appointment = appointmentRes.data as any
           const patient = appointment.patient
+          const existingRes = await api.prescriptions.getAll({ doctorId, appointmentId: appointmentIdFromQuery })
+          const existingList = !existingRes.error && Array.isArray(existingRes.data) ? existingRes.data : []
+          const existingPrescription = existingList.length > 0 ? mapPrescriptionRow(existingList[0]) : null
+
           if (patient) {
             setCurrentPatient({
               id: patient.id,
@@ -175,6 +194,24 @@ export function PrescriptionManagement({ doctorId }: PrescriptionManagementProps
               appointmentId: appointment.id,
             })
           }
+
+          if (existingPrescription) {
+            setEditingPrescription(existingPrescription)
+            setFormDraft({
+              symptoms: existingPrescription.symptoms,
+              diagnosis: existingPrescription.diagnosis,
+              medicines: existingPrescription.medicines,
+              advice: existingPrescription.advice,
+              followUpDate: existingPrescription.followUpDate || "",
+              notes: existingPrescription.notes || "",
+            })
+            setConsultationDraft(null)
+            setIsCreating(true)
+            return
+          }
+
+          setEditingPrescription(null)
+          setFormDraft(null)
           const encounter = appointment.encounter
           setConsultationDraft(
             encounter
@@ -207,12 +244,14 @@ export function PrescriptionManagement({ doctorId }: PrescriptionManagementProps
         reason: "",
         appointmentId: appointmentIdFromQuery,
       })
+      setEditingPrescription(null)
+      setFormDraft(null)
       setConsultationDraft(null)
       setIsCreating(true)
     }
 
     loadQueueContext()
-  }, [patientIdFromQuery, appointmentIdFromQuery])
+  }, [patientIdFromQuery, appointmentIdFromQuery, doctorId])
 
   const filteredPrescriptions = useMemo(
     () =>
@@ -244,18 +283,52 @@ export function PrescriptionManagement({ doctorId }: PrescriptionManagementProps
   }, [prescriptions])
 
   const handleCreateNew = () => {
+    setEditingPrescription(null)
+    setFormDraft(null)
+    setConsultationDraft(null)
     setCurrentPatient(null)
     setIsCreating(true)
   }
 
+  const startEditingPrescription = (prescription: PrescriptionRow) => {
+    setEditingPrescription(prescription)
+    setCurrentPatient({
+      id: prescription.patientId,
+      name: prescription.patientName,
+      age: prescription.patientAge,
+      gender: "",
+      contact: prescription.patientContact || "",
+      bloodGroup: prescription.patientBloodGroup || "",
+      allergies: [],
+      conditions: [],
+      reason: prescription.appointmentReason || "",
+      appointmentId: prescription.appointmentId,
+    })
+    setFormDraft({
+      symptoms: prescription.symptoms,
+      diagnosis: prescription.diagnosis,
+      medicines: prescription.medicines,
+      advice: prescription.advice,
+      followUpDate: prescription.followUpDate || "",
+      notes: prescription.notes || "",
+    })
+    setConsultationDraft(null)
+    setIsCreating(true)
+  }
+
   const handleSavePrescription = async (prescriptionData: any) => {
-    const response = await api.prescriptions.create({
+    const followUpValue =
+      prescriptionData.followUpDate === ""
+        ? null
+        : prescriptionData.followUpDate || undefined
+
+    const payload = {
       patientId: prescriptionData.patientId,
       appointmentId: prescriptionData.appointmentId || appointmentIdFromQuery,
       diagnosis: prescriptionData.diagnosis,
-      instructions: prescriptionData.advice || undefined,
-      pharmacyNotes: prescriptionData.notes || undefined,
-      followUpDate: prescriptionData.followUpDate || undefined,
+      instructions: editingPrescription ? prescriptionData.advice ?? "" : prescriptionData.advice || undefined,
+      pharmacyNotes: editingPrescription ? prescriptionData.notes ?? "" : prescriptionData.notes || undefined,
+      followUpDate: followUpValue,
       chiefComplaint: prescriptionData.symptoms || undefined,
       items: (prescriptionData.medicines || []).map((med: any) => ({
         medicine: med.name,
@@ -263,11 +336,15 @@ export function PrescriptionManagement({ doctorId }: PrescriptionManagementProps
         frequency: med.frequency,
         duration: `${med.days || 0} days`,
       })),
-    })
+    }
+
+    const response = editingPrescription
+      ? await api.prescriptions.update(editingPrescription.id, payload)
+      : await api.prescriptions.create(payload)
 
     if (response.error) {
       toast({
-        title: "Failed to create prescription",
+        title: editingPrescription ? "Failed to update prescription" : "Failed to create prescription",
         description: response.error,
         variant: "destructive",
       })
@@ -275,8 +352,10 @@ export function PrescriptionManagement({ doctorId }: PrescriptionManagementProps
     }
 
     toast({
-      title: "Prescription created",
-      description: `Prescription for ${prescriptionData.patientName} was saved.`,
+      title: editingPrescription ? "Prescription updated" : "Prescription created",
+      description: editingPrescription
+        ? `Prescription for ${prescriptionData.patientName} was updated.`
+        : `Prescription for ${prescriptionData.patientName} was saved.`,
     })
 
     if (appointmentIdFromQuery) {
@@ -286,6 +365,9 @@ export function PrescriptionManagement({ doctorId }: PrescriptionManagementProps
 
     setIsCreating(false)
     setCurrentPatient(null)
+    setConsultationDraft(null)
+    setFormDraft(null)
+    setEditingPrescription(null)
     await loadPrescriptions()
   }
 
@@ -457,6 +539,8 @@ export function PrescriptionManagement({ doctorId }: PrescriptionManagementProps
         patient={currentPatient}
         mode={currentPatient ? "queue" : "standalone"}
         initialDraft={consultationDraft || undefined}
+        initialPrescription={formDraft || undefined}
+        isEditing={Boolean(editingPrescription)}
         onSave={handleSavePrescription}
       />
     )
@@ -551,6 +635,9 @@ export function PrescriptionManagement({ doctorId }: PrescriptionManagementProps
                     <TableCell>{prescription.followUpDate ? new Date(prescription.followUpDate).toLocaleDateString() : "None"}</TableCell>
                     <TableCell>
                       <div className="flex gap-1">
+                        <Button variant="ghost" size="sm" onClick={() => startEditingPrescription(prescription)}>
+                          <Pencil className="h-4 w-4" />
+                        </Button>
                         <Dialog>
                           <DialogTrigger asChild>
                             <Button variant="ghost" size="sm"><Eye className="h-4 w-4" /></Button>

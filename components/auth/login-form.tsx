@@ -6,9 +6,11 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { Stethoscope, AlertCircle, Eye, EyeOff } from "lucide-react"
+import { AlertCircle, Eye, EyeOff } from "lucide-react"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import Link from "next/link"
+import { BrandBadge } from "@/components/layout/brand-badge"
+import { brandConfig } from "@/config/brand"
 
 interface LoginFormProps {
   onLogin: (email: string, password: string) => Promise<void>
@@ -42,7 +44,7 @@ export function LoginForm({ onLogin }: LoginFormProps) {
       <div className="relative mx-auto grid w-full max-w-5xl items-center gap-8 lg:grid-cols-[1.15fr_0.85fr]">
         <section className="med-shell hidden p-8 lg:block">
           <div className="inline-flex items-center gap-2 rounded-full bg-primary/10 px-3 py-1 text-xs font-semibold text-primary">
-            <Stethoscope className="h-4 w-4" />
+            <BrandBadge compact iconSize="sm" className="gap-0" />
             Unified Clinic Workspace
           </div>
           <h1 className="mt-5 text-4xl font-bold text-foreground">
@@ -67,11 +69,9 @@ export function LoginForm({ onLogin }: LoginFormProps) {
         <Card className="med-shell border-white/65 dark:border-slate-700/70">
           <CardHeader className="text-center">
             <div className="mb-3 flex justify-center">
-              <div className="rounded-xl bg-primary/10 p-3">
-                <Stethoscope className="h-8 w-8 text-primary" />
-              </div>
+              <BrandBadge compact iconSize="lg" />
             </div>
-            <CardTitle className="text-2xl font-bold">MediFlow Portal</CardTitle>
+            <CardTitle className="text-2xl font-bold">{brandConfig.portalTitle}</CardTitle>
             <CardDescription>Sign in to continue to your role dashboard</CardDescription>
           </CardHeader>
           <CardContent>

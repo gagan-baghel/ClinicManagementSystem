@@ -212,6 +212,16 @@ export const appointmentService = {
                         name: true,
                     },
                 },
+                encounter: {
+                    select: {
+                        id: true,
+                        prescription: {
+                            select: {
+                                id: true,
+                            },
+                        },
+                    },
+                },
             },
             orderBy: { date: "asc" },
             skip,

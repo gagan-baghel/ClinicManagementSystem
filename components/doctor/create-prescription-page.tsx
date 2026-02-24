@@ -47,6 +47,15 @@ interface CreatePrescriptionPageProps {
     diagnosis?: string
     notes?: string
   }
+  initialPrescription?: {
+    symptoms?: string
+    diagnosis?: string
+    medicines?: Medicine[]
+    advice?: string
+    followUpDate?: string
+    notes?: string
+  }
+  isEditing?: boolean
 }
 
 interface PatientHistorySummary {
@@ -64,6 +73,8 @@ export function CreatePrescriptionPage({
   onSave,
   mode = "standalone",
   initialDraft,
+  initialPrescription,
+  isEditing = false,
 }: CreatePrescriptionPageProps) {
   const { toast } = useToast()
   const [selectedPatient, setSelectedPatient] = useState<PatientData | null>(initialPatient || null)
@@ -71,13 +82,13 @@ export function CreatePrescriptionPage({
   const [showPatientDropdown, setShowPatientDropdown] = useState(false)
   const [patients, setPatients] = useState<PatientData[]>([])
 
-  const [medicines, setMedicines] = useState<Medicine[]>([])
+  const [medicines, setMedicines] = useState<Medicine[]>(initialPrescription?.medicines || [])
   const [newMedicine, setNewMedicine] = useState<Partial<Medicine>>({})
-  const [symptoms, setSymptoms] = useState(initialDraft?.symptoms || "")
-  const [diagnosis, setDiagnosis] = useState(initialDraft?.diagnosis || "")
-  const [advice, setAdvice] = useState("")
-  const [followUpDate, setFollowUpDate] = useState("")
-  const [notes, setNotes] = useState(initialDraft?.notes || "")
+  const [symptoms, setSymptoms] = useState(initialPrescription?.symptoms || initialDraft?.symptoms || "")
+  const [diagnosis, setDiagnosis] = useState(initialPrescription?.diagnosis || initialDraft?.diagnosis || "")
+  const [advice, setAdvice] = useState(initialPrescription?.advice || "")
+  const [followUpDate, setFollowUpDate] = useState(initialPrescription?.followUpDate || "")
+  const [notes, setNotes] = useState(initialPrescription?.notes || initialDraft?.notes || "")
   const [isLoading, setIsLoading] = useState(false)
   const [historyLoading, setHistoryLoading] = useState(false)
   const [patientHistory, setPatientHistory] = useState<PatientHistorySummary | null>(null)
@@ -166,6 +177,16 @@ export function CreatePrescriptionPage({
     if (initialDraft.diagnosis) setDiagnosis(initialDraft.diagnosis)
     if (initialDraft.notes) setNotes(initialDraft.notes)
   }, [initialDraft])
+
+  useEffect(() => {
+    if (!initialPrescription) return
+    setMedicines(initialPrescription.medicines || [])
+    setSymptoms(initialPrescription.symptoms || "")
+    setDiagnosis(initialPrescription.diagnosis || "")
+    setAdvice(initialPrescription.advice || "")
+    setFollowUpDate(initialPrescription.followUpDate || "")
+    setNotes(initialPrescription.notes || "")
+  }, [initialPrescription])
 
   // Filter patients based on search term
   const filteredPatients = patients.filter(
@@ -301,8 +322,10 @@ export function CreatePrescriptionPage({
       await onSave?.(prescriptionData)
 
       toast({
-        title: "Prescription Created Successfully",
-        description: `Prescription for ${selectedPatient.name} has been saved and can be printed.`,
+        title: isEditing ? "Prescription Updated" : "Prescription Created Successfully",
+        description: isEditing
+          ? `Prescription for ${selectedPatient.name} has been updated.`
+          : `Prescription for ${selectedPatient.name} has been saved and can be printed.`,
       })
 
       // Reset form after successful save
@@ -354,7 +377,9 @@ export function CreatePrescriptionPage({
     <div className="space-y-4 sm:space-y-6 w-full max-w-none">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="min-w-0">
-          <h2 className="text-xl sm:text-2xl font-bold tracking-tight truncate">Create Prescription</h2>
+          <h2 className="text-xl sm:text-2xl font-bold tracking-tight truncate">
+            {isEditing ? "Edit Prescription" : "Create Prescription"}
+          </h2>
           <p className="text-sm text-muted-foreground truncate">
             {selectedPatient
               ? `Write prescription for ${selectedPatient.name}`
@@ -821,7 +846,7 @@ export function CreatePrescriptionPage({
             <span className="sm:hidden">Reset</span>
           </Button>
           <Button onClick={savePrescription} disabled={isLoading || !selectedPatient} size="sm">
-            {isLoading ? "Saving..." : "Save & Complete"}
+            {isLoading ? "Saving..." : isEditing ? "Update Prescription" : "Save & Complete"}
             <FileText className="h-4 w-4 ml-2" />
           </Button>
         </div>

@@ -135,4 +135,80 @@ export const prescriptionService = {
             },
         });
     },
+
+    /**
+     * Update prescription and replace medicine items
+     */
+    update: async (
+        id: string,
+        data: {
+            diagnosis?: string;
+            instructions?: string | null;
+            pharmacyNotes?: string | null;
+            followUpDate?: Date | null;
+            chiefComplaint?: string;
+            items?: { medicine: string; dosage: string; frequency: string; duration: string }[];
+        }
+    ): Promise<Prescription> => {
+        const existing = await db.prescription.findUnique({
+            where: { id },
+            include: {
+                encounter: true,
+            },
+        });
+
+        if (!existing) {
+            throw new Error("Prescription not found");
+        }
+
+        return await db.$transaction(async (tx) => {
+            if (Array.isArray(data.items)) {
+                await tx.prescriptionItem.deleteMany({
+                    where: { prescriptionId: id },
+                });
+            }
+
+            const updated = await tx.prescription.update({
+                where: { id },
+                data: {
+                    diagnosis: data.diagnosis,
+                    instructions: data.instructions,
+                    pharmacyNotes: data.pharmacyNotes,
+                    followUpDate: data.followUpDate === undefined ? undefined : data.followUpDate,
+                    items: Array.isArray(data.items)
+                        ? {
+                            create: data.items,
+                        }
+                        : undefined,
+                },
+            });
+
+            await tx.encounter.update({
+                where: { id: existing.encounterId },
+                data: {
+                    diagnosis: data.diagnosis ?? undefined,
+                    chiefComplaint: data.chiefComplaint ?? undefined,
+                    notes: data.pharmacyNotes ?? undefined,
+                },
+            });
+
+            await tx.patient.update({
+                where: { id: existing.patientId },
+                data: { lastVisit: new Date() },
+            });
+
+            return tx.prescription.findUniqueOrThrow({
+                where: { id: updated.id },
+                include: {
+                    items: true,
+                    patient: true,
+                    encounter: {
+                        include: {
+                            appointment: true,
+                        },
+                    },
+                },
+            });
+        });
+    },
 };
