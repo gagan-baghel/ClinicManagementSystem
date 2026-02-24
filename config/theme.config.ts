@@ -61,14 +61,13 @@ export const themeConfig: ThemeConfig = {
     typography: {
         fontFamily: {
             sans: [
-                'Inter',
+                'var(--font-body)',
+                'Manrope',
                 'system-ui',
                 '-apple-system',
                 'BlinkMacSystemFont',
                 'Segoe UI',
-                'Roboto',
                 'Helvetica Neue',
-                'Arial',
                 'sans-serif',
             ],
             mono: [

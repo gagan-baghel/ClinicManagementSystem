@@ -34,6 +34,7 @@ export const patientService = {
             where.OR = [
                 { name: { contains: filter.search, mode: "insensitive" } },
                 { phone: { contains: filter.search, mode: "insensitive" } },
+                { email: { contains: filter.search, mode: "insensitive" } },
             ];
         }
 
@@ -91,7 +92,9 @@ export const patientService = {
             age: data.age,
             gender: data.gender,
             phone: data.phone,
+            email: data.email,
             address: data.address,
+            notes: data.notes,
             bloodGroup: data.bloodGroup,
             allergies: data.allergies,
             emergencyContact: data.emergencyContact,

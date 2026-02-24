@@ -50,16 +50,16 @@ export function AppSidebar({ user, activeView, onLogout, isMobile, isOpen, onClo
   }
 
   return (
-    <div className="flex flex-col h-full bg-card border-r border-border">
+    <div className="flex h-full flex-col border-r border-sidebar-border/60 bg-sidebar text-sidebar-foreground">
       {/* Header */}
-      <div className="flex items-center justify-between p-4 border-b border-border">
+      <div className="flex items-center justify-between border-b border-sidebar-border/60 p-4">
         <div className="flex items-center gap-3">
-          <div className="p-2 bg-primary/10 rounded-lg">
-            <Stethoscope className="h-5 w-5 text-primary" />
+          <div className="rounded-lg bg-white/15 p-2">
+            <Stethoscope className="h-5 w-5 text-white" />
           </div>
           <div>
-            <h2 className="font-semibold text-foreground">MediFlow</h2>
-            <p className="text-xs text-muted-foreground capitalize">{user.role} Panel</p>
+            <h2 className="font-semibold text-white">MediFlow</h2>
+            <p className="text-xs capitalize text-sidebar-foreground/75">{user.role} Panel</p>
           </div>
         </div>
 
@@ -74,7 +74,7 @@ export function AppSidebar({ user, activeView, onLogout, isMobile, isOpen, onClo
       {/* Navigation Menu */}
       <nav className="flex-1 p-4">
         <div className="space-y-1">
-          <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-3">Navigation</p>
+          <p className="mb-3 text-xs font-medium uppercase tracking-wider text-sidebar-foreground/70">Navigation</p>
           {items.map((item) => (
             <Link
               key={item.id}
@@ -84,8 +84,8 @@ export function AppSidebar({ user, activeView, onLogout, isMobile, isOpen, onClo
                 "block w-full",
                 "flex items-center gap-3 px-3 py-2 text-sm font-medium rounded-lg transition-colors cursor-pointer",
                 isActive(item.href)
-                  ? "bg-primary/10 text-primary border border-primary/20"
-                  : "text-muted-foreground hover:bg-accent hover:text-accent-foreground",
+                  ? "border border-white/35 bg-white/20 text-white shadow-sm"
+                  : "text-sidebar-foreground/85 hover:bg-white/10 hover:text-white",
               )}
             >
               <item.icon className="h-4 w-4" />
@@ -96,17 +96,17 @@ export function AppSidebar({ user, activeView, onLogout, isMobile, isOpen, onClo
       </nav>
 
       {/* Footer */}
-      <div className="p-4 border-t border-border">
+      <div className="border-t border-sidebar-border/60 p-4">
         <div className="space-y-3">
           <div className="text-sm">
-            <div className="font-medium text-foreground">{user.name}</div>
-            <div className="text-muted-foreground capitalize">{user.role}</div>
+            <div className="font-medium text-white">{user.name}</div>
+            <div className="capitalize text-sidebar-foreground/75">{user.role}</div>
           </div>
           <Button
             variant="ghost"
             size="sm"
             onClick={handleLogoutClick}
-            className="w-full justify-start text-muted-foreground hover:text-foreground hover:bg-accent"
+            className="w-full justify-start text-sidebar-foreground/85 hover:bg-white/10 hover:text-white"
           >
             <LogOut className="h-4 w-4 mr-2" />
             Sign Out

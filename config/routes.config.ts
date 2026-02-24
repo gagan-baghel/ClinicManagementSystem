@@ -32,7 +32,7 @@ export const routesConfig: RoutesConfig = {
                 description: 'Overview of clinic operations',
                 icon: 'LayoutDashboard',
                 requiresAuth: true,
-                allowedRoles: ['doctor', 'receptionist'],
+                allowedRoles: ['admin', 'doctor', 'receptionist'],
             },
         },
         patients: {
@@ -42,7 +42,7 @@ export const routesConfig: RoutesConfig = {
                 description: 'Manage patient records',
                 icon: 'Users',
                 requiresAuth: true,
-                allowedRoles: ['doctor', 'receptionist'],
+                allowedRoles: ['admin', 'doctor', 'receptionist'],
             },
         },
         appointments: {
@@ -52,7 +52,7 @@ export const routesConfig: RoutesConfig = {
                 description: 'Schedule and manage appointments',
                 icon: 'Calendar',
                 requiresAuth: true,
-                allowedRoles: ['doctor', 'receptionist'],
+                allowedRoles: ['admin', 'doctor', 'receptionist'],
             },
         },
         queue: {
@@ -62,7 +62,7 @@ export const routesConfig: RoutesConfig = {
                 description: 'Patient queue for consultations',
                 icon: 'Clock',
                 requiresAuth: true,
-                allowedRoles: ['doctor'],
+                allowedRoles: ['admin', 'doctor', 'receptionist'],
             },
         },
         prescriptions: {
@@ -72,7 +72,7 @@ export const routesConfig: RoutesConfig = {
                 description: 'View and manage prescriptions',
                 icon: 'FileText',
                 requiresAuth: true,
-                allowedRoles: ['doctor'],
+                allowedRoles: ['admin', 'doctor'],
             },
         },
         billing: {
@@ -82,7 +82,7 @@ export const routesConfig: RoutesConfig = {
                 description: 'Manage bills and payments',
                 icon: 'DollarSign',
                 requiresAuth: true,
-                allowedRoles: ['doctor', 'receptionist'],
+                allowedRoles: ['admin', 'doctor', 'receptionist'],
             },
         },
         reports: {
@@ -92,7 +92,7 @@ export const routesConfig: RoutesConfig = {
                 description: 'View clinic reports and analytics',
                 icon: 'BarChart',
                 requiresAuth: true,
-                allowedRoles: ['doctor'],
+                allowedRoles: ['admin', 'doctor'],
             },
         },
         settings: {
@@ -102,7 +102,17 @@ export const routesConfig: RoutesConfig = {
                 description: 'Application settings',
                 icon: 'Settings',
                 requiresAuth: true,
-                allowedRoles: ['doctor', 'receptionist'],
+                allowedRoles: ['admin'],
+            },
+        },
+        users: {
+            path: '/users',
+            metadata: {
+                title: 'Users',
+                description: 'Manage platform users',
+                icon: 'UserCog',
+                requiresAuth: true,
+                allowedRoles: ['admin'],
             },
         },
     },

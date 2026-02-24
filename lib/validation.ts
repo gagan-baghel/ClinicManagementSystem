@@ -2,19 +2,19 @@ import { z } from "zod";
 
 // User Validation Schemas
 export const loginSchema = z.object({
-  email: z.string().email("Invalid email address"),
+  email: z.string().trim().toLowerCase().email("Invalid email address"),
   password: z.string().min(6, "Password must be at least 6 characters"),
 });
 
 export const createUserSchema = z.object({
-  email: z.string().email("Invalid email address"),
+  email: z.string().trim().toLowerCase().email("Invalid email address"),
   password: z.string().min(8, "Password must be at least 8 characters")
     .regex(/[A-Z]/, "Password must contain at least one uppercase letter")
     .regex(/[a-z]/, "Password must contain at least one lowercase letter")
     .regex(/[0-9]/, "Password must contain at least one number"),
-  name: z.string().min(2, "Name must be at least 2 characters"),
+  name: z.string().trim().min(2, "Name must be at least 2 characters"),
   role: z.enum(["doctor", "receptionist"]),
-  clinicId: z.string().optional(),
+  clinicId: z.string().trim().optional(),
 });
 
 // Patient Validation Schemas
@@ -24,7 +24,7 @@ export const createPatientSchema = z.object({
   gender: z.enum(["Male", "Female", "Other"]),
   phone: z.string().trim().min(10, "Phone number must be at least 10 characters"),
   address: z.string().optional(),
-  email: z.string().optional(),
+  email: z.string().trim().toLowerCase().email("Invalid email address").optional(),
   notes: z.string().optional(),
   bloodGroup: z.enum(["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"]).optional(),
   allergies: z.array(z.string()).optional().default([]),
@@ -54,7 +54,7 @@ export const createAppointmentSchema = z.object({
 });
 
 export const updateAppointmentStatusSchema = z.object({
-  status: z.enum(["Scheduled", "Arrived", "InQueue", "InProgress", "Completed", "Cancelled"]),
+  status: z.enum(["Scheduled", "Arrived", "InQueue", "InProgress", "OnHold", "NoShow", "Completed", "Cancelled"]),
   cancellationReason: z.string().optional(),
 });
 
@@ -112,7 +112,7 @@ export const createBillSchema = z.object({
   items: z.array(billItemSchema).min(1, "At least one item is required"),
   tax: z.number().min(0, "Tax cannot be negative"),
   discount: z.number().min(0, "Discount cannot be negative"),
-  paymentMethod: z.enum(["Cash", "Card", "UPI"]),
+  paymentMethod: z.enum(["Cash", "UPI", "Card", "NetBanking", "Insurance"]),
   encounterId: z.string().optional(),
   paidAmount: z.number().min(0, "Paid amount cannot be negative").optional(),
 });

@@ -1,10 +1,5 @@
-import { PHASE_DEVELOPMENT_SERVER } from "next/constants.js"
-
-/** @type {(phase: string) => import('next').NextConfig} */
-const createNextConfig = (phase) => ({
-  // Keep dev artifacts isolated from production build artifacts.
-  // This prevents missing chunk/module errors when dev and build run in close succession.
-  distDir: phase === PHASE_DEVELOPMENT_SERVER ? ".next-dev" : ".next",
+/** @type {import('next').NextConfig} */
+const nextConfig = {
   eslint: {
     ignoreDuringBuilds: false, // Enable ESLint for production builds
   },
@@ -62,6 +57,6 @@ const createNextConfig = (phase) => ({
     ];
   },
 
-})
+}
 
-export default createNextConfig
+export default nextConfig

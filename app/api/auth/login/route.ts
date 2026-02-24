@@ -14,10 +14,11 @@ export async function POST(request: NextRequest) {
         }
 
         const { email, password } = validation.data;
+        const normalizedEmail = email.trim().toLowerCase();
 
         // Find user by email
         const user = await db.user.findUnique({
-            where: { email }
+            where: { email: normalizedEmail }
         });
 
         if (!user) {

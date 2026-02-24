@@ -12,6 +12,8 @@ import { Plus, Search, Receipt, Loader2, Trash2 } from "lucide-react"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
 import { useToast } from "@/hooks/use-toast"
 import { api } from "@/lib/api-client"
+import { formatCurrency } from "@/lib/utils"
+import { useAuth } from "@/contexts/AuthContext"
 
 interface BillItemInput {
   description: string
@@ -58,6 +60,9 @@ const COMMON_EXTRA_CHARGES: BillItemInput[] = [
 
 export function BillingManagement() {
   const { toast } = useToast()
+  const { user } = useAuth()
+  const isReadOnly = user?.role === "doctor"
+  const canCreateFromBilling = false
   const [searchTerm, setSearchTerm] = useState("")
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
@@ -152,12 +157,6 @@ export function BillingManagement() {
     return editingBill.subtotal + extraItemsTotal + Number(editTax || 0) - Number(editDiscount || 0)
   }, [editingBill, extraItemsTotal, editTax, editDiscount])
 
-  useEffect(() => {
-    if (editOpen && editPaymentMethod === "Cash") {
-      setEditPaidAmount(String(projectedTotal))
-    }
-  }, [editOpen, editPaymentMethod, projectedTotal])
-
   const addServiceItem = () => {
     const service = services.find((s) => s.id === selectedServiceId)
     if (!service) return
@@ -228,7 +227,7 @@ export function BillingManagement() {
   const openPaymentDialog = (bill: BillRow) => {
     setEditingBill(bill)
     setEditPaymentMethod(bill.paymentMethod || "Cash")
-    setEditPaidAmount(String(bill.paymentMethod === "Cash" ? bill.totalAmount : (bill.paidAmount || 0)))
+    setEditPaidAmount(String(bill.paidAmount || 0))
     setEditTax(String(bill.tax || 0))
     setEditDiscount(String(bill.discount || 0))
     setEditCommonCharge("")
@@ -241,14 +240,6 @@ export function BillingManagement() {
   const updateBillPayment = async () => {
     if (!editingBill) return
     const nextPaidAmount = Number(editPaidAmount || 0)
-    if (editPaymentMethod === "Cash" && Math.abs(nextPaidAmount - projectedTotal) > 0.01) {
-      toast({
-        title: "Cash must be full payment",
-        description: "For cash collection, paid amount must equal total bill amount.",
-        variant: "destructive",
-      })
-      return
-    }
 
     setSaving(true)
     const response = await api.billing.update(editingBill.id, {
@@ -311,7 +302,7 @@ export function BillingManagement() {
         </div>
         <Dialog open={open} onOpenChange={setOpen}>
           <DialogTrigger asChild>
-            <Button>
+            <Button disabled={!canCreateFromBilling || isReadOnly}>
               <Plus className="h-4 w-4 mr-2" />
               New Bill
             </Button>
@@ -349,9 +340,9 @@ export function BillingManagement() {
                     <SelectValue placeholder="Select service" />
                   </SelectTrigger>
                   <SelectContent>
-                    {services.map((s) => (
+                      {services.map((s) => (
                       <SelectItem key={s.id} value={s.id}>
-                        {s.name} - Rs {s.price}
+                        {s.name} - {formatCurrency(s.price)}
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -366,7 +357,7 @@ export function BillingManagement() {
                   <div key={`${item.description}-${index}`} className="flex items-center justify-between rounded border p-2">
                     <div>{item.description}</div>
                     <div className="flex items-center gap-3">
-                      <span>Rs {item.amount.toFixed(2)}</span>
+                      <span>{formatCurrency(item.amount)}</span>
                       <Button variant="ghost" size="sm" onClick={() => removeItem(index)}>
                         <Trash2 className="h-4 w-4" />
                       </Button>
@@ -394,9 +385,10 @@ export function BillingManagement() {
                     <SelectTrigger><SelectValue /></SelectTrigger>
                     <SelectContent>
                       <SelectItem value="Cash">Cash</SelectItem>
-                      <SelectItem value="Online">Online</SelectItem>
-                      <SelectItem value="Card">Card</SelectItem>
                       <SelectItem value="UPI">UPI</SelectItem>
+                      <SelectItem value="Card">Card</SelectItem>
+                      <SelectItem value="NetBanking">Net Banking</SelectItem>
+                      <SelectItem value="Insurance">Insurance</SelectItem>
                     </SelectContent>
                   </Select>
                 </div>
@@ -407,17 +399,33 @@ export function BillingManagement() {
               </div>
 
               <div className="rounded border p-3 text-sm">
-                <div className="flex justify-between"><span>Subtotal</span><span>Rs {subtotal.toFixed(2)}</span></div>
-                <div className="flex justify-between"><span>Total</span><span className="font-semibold">Rs {total.toFixed(2)}</span></div>
+                <div className="flex justify-between"><span>Subtotal</span><span>{formatCurrency(subtotal)}</span></div>
+                <div className="flex justify-between"><span>Total</span><span className="font-semibold">{formatCurrency(total)}</span></div>
               </div>
 
-              <Button onClick={createBill} disabled={saving} className="w-full">
+              <Button onClick={createBill} disabled={saving || isReadOnly} className="w-full">
                 {saving ? "Saving..." : "Create Bill"}
               </Button>
             </div>
           </DialogContent>
         </Dialog>
       </div>
+
+      {isReadOnly && (
+        <Card className="border-amber-500/40 bg-amber-500/10">
+          <CardContent className="pt-6 text-sm">
+            Read-only billing access for doctors. Front desk or admin should handle billing changes.
+          </CardContent>
+        </Card>
+      )}
+
+      {!canCreateFromBilling && (
+        <Card className="border-primary/25">
+          <CardContent className="pt-6 text-sm text-muted-foreground">
+            Bill drafts are created from completed appointments using the <span className="font-medium text-foreground">Go to Billing</span> checkout action in Appointment Management.
+          </CardContent>
+        </Card>
+      )}
 
       <Dialog open={editOpen} onOpenChange={setEditOpen}>
         <DialogContent className="max-w-md">
@@ -430,9 +438,9 @@ export function BillingManagement() {
           {editingBill && (
             <div className="space-y-4">
               <div className="rounded border p-3 text-sm space-y-1">
-                <div className="flex justify-between"><span>Total</span><span>Rs {editingBill.totalAmount.toFixed(2)}</span></div>
-                <div className="flex justify-between"><span>Already Paid</span><span>Rs {editingBill.paidAmount.toFixed(2)}</span></div>
-                <div className="flex justify-between font-medium"><span>Current Balance</span><span>Rs {editingBill.balanceAmount.toFixed(2)}</span></div>
+                <div className="flex justify-between"><span>Total</span><span>{formatCurrency(editingBill.totalAmount)}</span></div>
+                <div className="flex justify-between"><span>Already Paid</span><span>{formatCurrency(editingBill.paidAmount)}</span></div>
+                <div className="flex justify-between font-medium"><span>Current Balance</span><span>{formatCurrency(editingBill.balanceAmount)}</span></div>
               </div>
 
               <div className="space-y-1">
@@ -441,17 +449,15 @@ export function BillingManagement() {
                   value={editPaymentMethod}
                   onValueChange={(value) => {
                     setEditPaymentMethod(value)
-                    if (value === "Cash" && editingBill) {
-                      setEditPaidAmount(String(projectedTotal))
-                    }
                   }}
                 >
                   <SelectTrigger><SelectValue /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="Cash">Cash</SelectItem>
-                    <SelectItem value="Online">Online</SelectItem>
-                    <SelectItem value="Card">Card</SelectItem>
                     <SelectItem value="UPI">UPI</SelectItem>
+                    <SelectItem value="Card">Card</SelectItem>
+                    <SelectItem value="NetBanking">Net Banking</SelectItem>
+                    <SelectItem value="Insurance">Insurance</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
@@ -463,12 +469,8 @@ export function BillingManagement() {
                   min={0}
                   max={projectedTotal}
                   value={editPaidAmount}
-                  disabled={editPaymentMethod === "Cash"}
                   onChange={(e) => setEditPaidAmount(e.target.value)}
                 />
-                {editPaymentMethod === "Cash" && (
-                  <p className="text-xs text-muted-foreground">Cash collection requires full payment.</p>
-                )}
               </div>
 
               <div className="grid grid-cols-2 gap-3">
@@ -490,7 +492,7 @@ export function BillingManagement() {
                     <SelectContent>
                       {COMMON_EXTRA_CHARGES.map((item) => (
                         <SelectItem key={item.description} value={item.description}>
-                          {item.description} - Rs {item.amount}
+                          {item.description} - {formatCurrency(item.amount)}
                         </SelectItem>
                       ))}
                     </SelectContent>
@@ -524,7 +526,7 @@ export function BillingManagement() {
                     <div key={`${item.description}-${idx}`} className="flex items-center justify-between text-sm">
                       <span>{item.description}</span>
                       <div className="flex items-center gap-2">
-                        <span>Rs {item.amount.toFixed(2)}</span>
+                        <span>{formatCurrency(item.amount)}</span>
                         <Button
                           variant="ghost"
                           size="sm"
@@ -539,12 +541,12 @@ export function BillingManagement() {
               )}
 
               <div className="rounded border p-3 text-sm space-y-1">
-                <div className="flex justify-between"><span>Base Subtotal</span><span>Rs {editingBill.subtotal.toFixed(2)}</span></div>
-                <div className="flex justify-between"><span>Extra Charges</span><span>Rs {extraItemsTotal.toFixed(2)}</span></div>
-                <div className="flex justify-between font-medium"><span>Projected Total</span><span>Rs {projectedTotal.toFixed(2)}</span></div>
+                <div className="flex justify-between"><span>Base Subtotal</span><span>{formatCurrency(editingBill.subtotal)}</span></div>
+                <div className="flex justify-between"><span>Extra Charges</span><span>{formatCurrency(extraItemsTotal)}</span></div>
+                <div className="flex justify-between font-medium"><span>Projected Total</span><span>{formatCurrency(projectedTotal)}</span></div>
               </div>
 
-              <Button onClick={updateBillPayment} disabled={saving} className="w-full">
+              <Button onClick={updateBillPayment} disabled={saving || isReadOnly} className="w-full">
                 {saving ? "Saving..." : "Save Payment"}
               </Button>
             </div>
@@ -595,18 +597,23 @@ export function BillingManagement() {
                 <TableBody>
                   {filteredBills.map((bill) => (
                     <TableRow key={bill.id}>
-                      <TableCell>{new Date(bill.date).toLocaleDateString()}</TableCell>
+                      <TableCell>{new Date(bill.date).toLocaleDateString("en-IN")}</TableCell>
                       <TableCell className="font-medium">{bill.patientName}</TableCell>
-                      <TableCell>Rs {bill.subtotal.toFixed(2)}</TableCell>
-                      <TableCell>Rs {bill.totalAmount.toFixed(2)}</TableCell>
-                      <TableCell>Rs {bill.paidAmount.toFixed(2)}</TableCell>
-                      <TableCell>Rs {bill.balanceAmount.toFixed(2)}</TableCell>
+                      <TableCell>{formatCurrency(bill.subtotal)}</TableCell>
+                      <TableCell>{formatCurrency(bill.totalAmount)}</TableCell>
+                      <TableCell>{formatCurrency(bill.paidAmount)}</TableCell>
+                      <TableCell>{formatCurrency(bill.balanceAmount)}</TableCell>
                       <TableCell>
                         <Badge variant={bill.status === "Paid" ? "default" : "secondary"}>{bill.status}</Badge>
                       </TableCell>
                       <TableCell>{bill.paymentMethod}</TableCell>
                       <TableCell>
-                        <Button size="sm" variant="outline" onClick={() => openPaymentDialog(bill)}>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={isReadOnly || bill.status === "Voided" || bill.status === "Refunded"}
+                          onClick={() => openPaymentDialog(bill)}
+                        >
                           Collect Payment
                         </Button>
                       </TableCell>

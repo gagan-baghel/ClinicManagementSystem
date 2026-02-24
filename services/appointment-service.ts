@@ -1,5 +1,12 @@
 import db from "@/lib/db";
 import { Appointment, Prisma } from "@prisma/client";
+import {
+    AppointmentStatus,
+    UserRole,
+    canRoleTransitionAppointmentStatus,
+    canTransitionAppointmentStatus,
+    isAppointmentStatus,
+} from "@/lib/workflow";
 
 interface PaginationOptions {
     page?: number;
@@ -14,17 +21,23 @@ interface AppointmentFilter {
         gte?: Date;
         lt?: Date;
     };
+    doctor?: {
+        clinicId?: string;
+    };
 }
 
 const CLINIC_OPEN_MINUTES = 9 * 60;   // 09:00
 const CLINIC_CLOSE_MINUTES = 18 * 60; // 18:00
 const SLOT_MINUTES = 30;
 
+type DbExecutor = Prisma.TransactionClient | typeof db;
+
+type StatusActor = { id: string; role: UserRole };
+
 function parseTimeToMinutes(raw: string): number | null {
     if (!raw) return null;
     const value = raw.trim().toLowerCase();
 
-    // 24h format: HH:mm
     const hhmm = value.match(/^(\d{1,2}):(\d{2})$/);
     if (hhmm) {
         const h = parseInt(hhmm[1], 10);
@@ -33,7 +46,6 @@ function parseTimeToMinutes(raw: string): number | null {
         return null;
     }
 
-    // 12h format: HH:mm am/pm
     const ampm = value.match(/^(\d{1,2}):(\d{2})\s*(am|pm)$/);
     if (ampm) {
         let h = parseInt(ampm[1], 10);
@@ -52,10 +64,77 @@ function isWithinClinicHours(minutes: number): boolean {
     return minutes >= CLINIC_OPEN_MINUTES && minutes < CLINIC_CLOSE_MINUTES;
 }
 
+function getDayRange(date: Date) {
+    const dayStart = new Date(date);
+    dayStart.setHours(0, 0, 0, 0);
+    const dayEnd = new Date(dayStart);
+    dayEnd.setDate(dayEnd.getDate() + 1);
+    return { dayStart, dayEnd };
+}
+
+async function getNextQueueToken(executor: DbExecutor, doctorId: string, date: Date) {
+    const { dayStart, dayEnd } = getDayRange(date);
+    const result = await executor.appointment.aggregate({
+        where: {
+            doctorId,
+            date: { gte: dayStart, lt: dayEnd },
+        },
+        _max: { queueToken: true },
+    });
+
+    return (result._max.queueToken || 0) + 1;
+}
+
+async function recordStatusTransition(
+    executor: DbExecutor,
+    data: {
+        appointmentId: string;
+        fromStatus: AppointmentStatus;
+        toStatus: AppointmentStatus;
+        reason?: string;
+        actor?: StatusActor;
+    }
+) {
+    await executor.appointmentStatusTransition.create({
+        data: {
+            appointmentId: data.appointmentId,
+            fromStatus: data.fromStatus,
+            toStatus: data.toStatus,
+            reason: data.reason,
+            actorId: data.actor?.id,
+            actorRole: data.actor?.role,
+        },
+    });
+}
+
+async function assertDoctorAssignable(doctorId: string) {
+    const doctor = await db.user.findUnique({
+        where: { id: doctorId },
+        select: {
+            id: true,
+            role: true,
+            isActive: true,
+        },
+    });
+
+    if (!doctor || doctor.role !== "doctor" || !doctor.isActive) {
+        throw new Error("Selected doctor is unavailable");
+    }
+}
+
+function getPriorityWeight(priority: string) {
+    return priority === "Urgent" ? 0 : 1;
+}
+
+function getStatusWeight(status: string) {
+    if (status === "InProgress") return 0;
+    if (status === "InQueue") return 1;
+    if (status === "Arrived") return 2;
+    if (status === "OnHold") return 3;
+    return 4;
+}
+
 export const appointmentService = {
-    /**
-     * Get all appointments with optional filtering and pagination
-     */
     getAll: async (
         filter?: AppointmentFilter,
         pagination?: PaginationOptions
@@ -67,6 +146,12 @@ export const appointmentService = {
             where: filter,
             include: {
                 patient: true,
+                doctor: {
+                    select: {
+                        id: true,
+                        name: true,
+                    },
+                },
             },
             orderBy: { date: "asc" },
             skip,
@@ -74,14 +159,20 @@ export const appointmentService = {
         });
     },
 
-    /**
-     * Get a single appointment by ID
-     */
     getById: async (id: string): Promise<Appointment | null> => {
         return await db.appointment.findUnique({
             where: { id },
             include: {
                 patient: true,
+                doctor: {
+                    select: {
+                        id: true,
+                        name: true,
+                        role: true,
+                        clinicId: true,
+                        isActive: true,
+                    },
+                },
                 encounter: {
                     include: {
                         prescription: {
@@ -95,9 +186,6 @@ export const appointmentService = {
         });
     },
 
-    /**
-     * Get appointment statistics
-     */
     getStats: async () => {
         const [total, scheduled, completed, cancelled] = await Promise.all([
             db.appointment.count(),
@@ -109,9 +197,6 @@ export const appointmentService = {
         return { total, scheduled, completed, cancelled };
     },
 
-    /**
-     * Create a new appointment
-     */
     create: async (data: Omit<Prisma.AppointmentCreateInput, "status">): Promise<Appointment> => {
         const doctorId = data.doctor?.connect?.id;
         const appointmentDate = data.date as Date;
@@ -120,6 +205,8 @@ export const appointmentService = {
         if (!doctorId) {
             throw new Error("Doctor ID is required");
         }
+
+        await assertDoctorAssignable(doctorId);
 
         const requestedMinutes = parseTimeToMinutes(appointmentTime);
         if (requestedMinutes === null) {
@@ -130,16 +217,19 @@ export const appointmentService = {
             throw new Error("Appointment is outside clinic working hours (09:00-18:00)");
         }
 
-        const dayStart = new Date(appointmentDate);
-        dayStart.setHours(0, 0, 0, 0);
-        const dayEnd = new Date(dayStart);
-        dayEnd.setDate(dayEnd.getDate() + 1);
+        const scheduledAt = new Date(appointmentDate);
+        scheduledAt.setHours(Math.floor(requestedMinutes / 60), requestedMinutes % 60, 0, 0);
+        if (scheduledAt.getTime() < Date.now() - 60_000) {
+            throw new Error("Appointment cannot be scheduled in the past");
+        }
+
+        const { dayStart, dayEnd } = getDayRange(appointmentDate);
 
         const sameDayAppointments = await db.appointment.findMany({
             where: {
                 doctorId,
                 date: { gte: dayStart, lt: dayEnd },
-                status: { not: "Cancelled" },
+                status: { notIn: ["Cancelled", "NoShow"] },
             },
             select: {
                 id: true,
@@ -164,7 +254,7 @@ export const appointmentService = {
                     doctorId,
                     date: { gte: dayStart, lt: dayEnd },
                     time: appointmentTime,
-                    status: { not: "Cancelled" },
+                    status: { notIn: ["Cancelled", "NoShow"] },
                 },
                 select: { id: true },
             });
@@ -173,10 +263,13 @@ export const appointmentService = {
             }
         }
 
+        const queueToken = await getNextQueueToken(db, doctorId, appointmentDate);
+
         return await db.appointment.create({
             data: {
                 ...data,
                 status: "Scheduled",
+                queueToken,
             },
             include: {
                 patient: true,
@@ -184,9 +277,6 @@ export const appointmentService = {
         });
     },
 
-    /**
-     * Update an appointment
-     */
     update: async (id: string, data: Partial<Appointment>): Promise<Appointment> => {
         if (data.time || data.date || data.doctorId) {
             const existing = await db.appointment.findUnique({
@@ -196,7 +286,6 @@ export const appointmentService = {
                     doctorId: true,
                     date: true,
                     time: true,
-                    status: true,
                 },
             });
 
@@ -208,6 +297,8 @@ export const appointmentService = {
             const nextDate = data.date ? new Date(data.date as any) : existing.date;
             const nextTime = data.time || existing.time;
 
+            await assertDoctorAssignable(nextDoctorId);
+
             const nextMinutes = parseTimeToMinutes(nextTime);
             if (nextMinutes === null) {
                 throw new Error("Invalid appointment time format");
@@ -217,16 +308,13 @@ export const appointmentService = {
                 throw new Error("Appointment is outside clinic working hours (09:00-18:00)");
             }
 
-            const dayStart = new Date(nextDate);
-            dayStart.setHours(0, 0, 0, 0);
-            const dayEnd = new Date(dayStart);
-            dayEnd.setDate(dayEnd.getDate() + 1);
+            const { dayStart, dayEnd } = getDayRange(nextDate);
 
             const sameDayAppointments = await db.appointment.findMany({
                 where: {
                     doctorId: nextDoctorId,
                     date: { gte: dayStart, lt: dayEnd },
-                    status: { not: "Cancelled" },
+                    status: { notIn: ["Cancelled", "NoShow"] },
                     id: { not: id },
                 },
                 select: {
@@ -254,14 +342,12 @@ export const appointmentService = {
         });
     },
 
-    /**
-     * Update appointment status
-     */
     updateStatus: async (
         id: string,
         status: string,
         expectedCurrentStatus?: string,
-        options?: { allowNoPrescription?: boolean }
+        options?: { allowNoPrescription?: boolean; transitionReason?: string },
+        actor?: StatusActor
     ): Promise<Appointment> => {
         const existing = await db.appointment.findUnique({
             where: { id },
@@ -278,165 +364,174 @@ export const appointmentService = {
             throw new Error("Appointment not found");
         }
 
+        if (!isAppointmentStatus(status)) {
+            throw new Error("Invalid appointment status");
+        }
+
+        if (!isAppointmentStatus(existing.status)) {
+            throw new Error("Appointment has invalid current status");
+        }
+
+        const nextStatus = status as AppointmentStatus;
+        const currentStatus = existing.status as AppointmentStatus;
+
         if (expectedCurrentStatus && existing.status !== expectedCurrentStatus) {
             throw new Error(`Status changed by another user. Current status is ${existing.status}. Please refresh.`);
         }
 
-        if (status === "InProgress") {
-            const alreadyInProgress = await db.appointment.findFirst({
-                where: {
-                    doctorId: existing.doctorId,
-                    status: "InProgress",
-                    id: { not: id },
-                },
-                select: { id: true },
-            });
+        if (nextStatus !== currentStatus && !canTransitionAppointmentStatus(currentStatus, nextStatus)) {
+            throw new Error(`Invalid status transition from ${currentStatus} to ${nextStatus}`);
+        }
 
-            if (alreadyInProgress) {
-                throw new Error("Doctor already has a patient in progress. Complete current diagnosis before sending next patient.");
+        if (actor) {
+            if (actor.role === "doctor" && existing.doctorId !== actor.id) {
+                throw new Error("Doctor can only update appointments assigned to them.");
+            }
+
+            if (nextStatus !== currentStatus && !canRoleTransitionAppointmentStatus(actor.role, currentStatus, nextStatus)) {
+                throw new Error(`${actor.role} role cannot move appointment from ${currentStatus} to ${nextStatus}`);
             }
         }
 
-        if (status === "Completed") {
+        if (nextStatus === "InProgress") {
+            if (!actor || (actor.role !== "doctor" && actor.role !== "admin")) {
+                throw new Error("Only doctor or admin can start consultation.");
+            }
+            if (actor.role === "doctor" && existing.doctorId !== actor.id) {
+                throw new Error("Doctor can only start consultation for assigned patients.");
+            }
+        }
+
+        if (nextStatus === "Completed") {
+            if (!existing.encounter) {
+                throw new Error("Start consultation first before marking diagnosis complete.");
+            }
             if (!existing.encounter?.prescription && !options?.allowNoPrescription) {
                 throw new Error("Cannot mark diagnosis complete before saving prescription.");
             }
         }
 
-        const updateData: any = { status };
-
-        // Set timestamps based on status
-        if (status === "InQueue") {
-            updateData.checkInTime = new Date();
-        } else if (status === "Arrived") {
-            updateData.checkInTime = new Date();
-        } else if (status === "Completed") {
-            updateData.completedAt = new Date();
-        } else if (status === "Cancelled") {
-            updateData.cancelledAt = new Date();
+        if (nextStatus === currentStatus) {
+            return await db.appointment.findUniqueOrThrow({
+                where: { id },
+                include: {
+                    patient: true,
+                },
+            });
         }
 
-        if (status === "Completed") {
-            const completedAt = updateData.completedAt || new Date();
+        const now = new Date();
 
-            return await db.$transaction(async (tx) => {
-                let encounterId = existing.encounter?.id;
+        return await db.$transaction(async (tx) => {
+            if (nextStatus === "InProgress") {
+                const alreadyInProgress = await tx.appointment.findFirst({
+                    where: {
+                        doctorId: existing.doctorId,
+                        status: "InProgress",
+                        id: { not: id },
+                    },
+                    select: { id: true },
+                });
 
-                if (encounterId) {
-                    await tx.encounter.update({
-                        where: { id: encounterId },
-                        data: {
-                            status: "Completed",
-                        },
-                    });
-                } else {
-                    const createdEncounter = await tx.encounter.create({
+                if (alreadyInProgress) {
+                    throw new Error("Doctor already has a patient in progress. Complete current diagnosis before sending next patient.");
+                }
+
+                if (!existing.encounter) {
+                    await tx.encounter.create({
                         data: {
                             appointmentId: existing.id,
                             patientId: existing.patientId,
                             doctorId: existing.doctorId,
                             chiefComplaint: existing.reason || "Consultation",
-                            diagnosis: existing.reason || "Consultation completed",
-                            notes: options?.allowNoPrescription ? "Completed without prescription." : undefined,
-                            status: "Completed",
+                            diagnosis: existing.reason || "Under evaluation",
+                            status: "InProgress",
                         },
-                        select: { id: true },
                     });
-                    encounterId = createdEncounter.id;
                 }
+            }
 
-                if (encounterId) {
-                    const existingBill = await tx.bill.findFirst({
-                        where: { encounterId },
-                        select: { id: true },
-                    });
-
-                    if (!existingBill) {
-                        const consultService =
-                            (await tx.service.findFirst({
-                                where: {
-                                    active: true,
-                                    name: { contains: "consult", mode: "insensitive" },
-                                },
-                                select: { name: true, price: true },
-                            })) ||
-                            (await tx.service.findFirst({
-                                where: {
-                                    active: true,
-                                    name: { contains: "visit", mode: "insensitive" },
-                                },
-                                select: { name: true, price: true },
-                            }));
-
-                        const defaultBillItem = {
-                            description: consultService?.name ?? "Consultation",
-                            amount: consultService?.price ?? 500,
-                        };
-
-                        await tx.bill.create({
-                            data: {
-                                patientId: existing.patientId,
-                                encounterId,
-                                subtotal: defaultBillItem.amount,
-                                tax: 0,
-                                discount: 0,
-                                totalAmount: defaultBillItem.amount,
-                                paidAmount: 0,
-                                balanceAmount: defaultBillItem.amount,
-                                status: "Pending",
-                                paymentMethod: "Cash",
-                                items: {
-                                    create: [
-                                        {
-                                            description: defaultBillItem.description,
-                                            amount: defaultBillItem.amount,
-                                        },
-                                    ],
-                                },
-                            },
-                        });
-                    }
-                }
-
-                return await tx.appointment.update({
-                    where: { id },
+            if (nextStatus === "Completed" && existing.encounter) {
+                await tx.encounter.update({
+                    where: { id: existing.encounter.id },
                     data: {
-                        ...updateData,
-                        completedAt,
-                    },
-                    include: {
-                        patient: true,
+                        status: "Completed",
+                        ...(options?.allowNoPrescription && !existing.encounter.prescription
+                            ? { notes: existing.encounter.notes || "Completed without prescription." }
+                            : {}),
                     },
                 });
+            }
+
+            const updateData: Prisma.AppointmentUpdateInput = {
+                status: nextStatus,
+            };
+
+            if (nextStatus === "Arrived") {
+                updateData.arrivedAt = now;
+                updateData.checkInTime = existing.checkInTime || now;
+                if (!existing.queueToken || existing.queueToken <= 0) {
+                    const queueToken = await getNextQueueToken(tx, existing.doctorId, existing.date);
+                    updateData.queueToken = queueToken;
+                }
+            } else if (nextStatus === "InQueue") {
+                updateData.inQueueAt = now;
+                updateData.checkInTime = existing.checkInTime || now;
+                if (!existing.queueToken || existing.queueToken <= 0) {
+                    const queueToken = await getNextQueueToken(tx, existing.doctorId, existing.date);
+                    updateData.queueToken = queueToken;
+                }
+            } else if (nextStatus === "InProgress") {
+                updateData.startedAt = now;
+                updateData.checkInTime = existing.checkInTime || now;
+            } else if (nextStatus === "OnHold") {
+                updateData.onHoldAt = now;
+            } else if (nextStatus === "NoShow") {
+                updateData.noShowAt = now;
+            } else if (nextStatus === "Completed") {
+                updateData.completedAt = now;
+            } else if (nextStatus === "Cancelled") {
+                updateData.cancelledAt = now;
+                if (options?.transitionReason) {
+                    updateData.cancellationReason = options.transitionReason;
+                }
+            }
+
+            const updated = await tx.appointment.update({
+                where: { id },
+                data: updateData,
+                include: {
+                    patient: true,
+                },
             });
+
+            await recordStatusTransition(tx, {
+                appointmentId: id,
+                fromStatus: currentStatus,
+                toStatus: nextStatus,
+                reason: options?.transitionReason,
+                actor,
+            });
+
+            return updated;
+        });
+    },
+
+    cancel: async (id: string, reason: string, actor?: StatusActor): Promise<Appointment> => {
+        const cancellationReason = String(reason || "").trim();
+        if (cancellationReason.length < 3) {
+            throw new Error("Cancellation reason is required");
         }
 
-        return await db.appointment.update({
-            where: { id },
-            data: updateData,
-            include: {
-                patient: true,
-            },
-        });
+        return await appointmentService.updateStatus(
+            id,
+            "Cancelled",
+            undefined,
+            { transitionReason: cancellationReason },
+            actor
+        );
     },
 
-    /**
-     * Cancel an appointment
-     */
-    cancel: async (id: string, reason?: string): Promise<Appointment> => {
-        return await db.appointment.update({
-            where: { id },
-            data: {
-                status: "Cancelled",
-                cancelledAt: new Date(),
-                cancellationReason: reason,
-            },
-        });
-    },
-
-    /**
-     * Get today's queue for a doctor
-     */
     getQueueForDoctor: async (doctorId: string): Promise<Appointment[]> => {
         const today = new Date();
         today.setHours(0, 0, 0, 0);
@@ -451,29 +546,34 @@ export const appointmentService = {
                     lt: tomorrow,
                 },
                 status: {
-                    in: ["Scheduled", "Arrived", "InQueue", "InProgress"],
+                    in: ["Scheduled", "Arrived", "InQueue", "InProgress", "OnHold"],
                 },
             },
             include: {
                 patient: true,
+                doctor: {
+                    select: {
+                        id: true,
+                        name: true,
+                    },
+                },
             },
-            orderBy: [{ checkInTime: "asc" }, { time: "asc" }],
+            orderBy: [{ date: "asc" }, { time: "asc" }],
         });
 
-        const weight = (status: string) => {
-            if (status === "InProgress") return 0;
-            if (status === "InQueue") return 1;
-            if (status === "Arrived") return 2;
-            return 3;
-        };
-
         return queue.sort((a, b) => {
-            const wA = weight(a.status);
-            const wB = weight(b.status);
-            if (wA !== wB) return wA - wB;
-            const aTime = a.checkInTime ? new Date(a.checkInTime).getTime() : new Date(a.date).getTime();
-            const bTime = b.checkInTime ? new Date(b.checkInTime).getTime() : new Date(b.date).getTime();
-            return aTime - bTime;
+            const statusDelta = getStatusWeight(a.status) - getStatusWeight(b.status);
+            if (statusDelta !== 0) return statusDelta;
+
+            const priorityDelta = getPriorityWeight(a.priority) - getPriorityWeight(b.priority);
+            if (priorityDelta !== 0) return priorityDelta;
+
+            const aArrival = a.arrivedAt || a.inQueueAt || a.checkInTime || a.date;
+            const bArrival = b.arrivedAt || b.inQueueAt || b.checkInTime || b.date;
+            const timeDelta = new Date(aArrival).getTime() - new Date(bArrival).getTime();
+            if (timeDelta !== 0) return timeDelta;
+
+            return (a.queueToken || 0) - (b.queueToken || 0);
         });
     },
 };

@@ -22,7 +22,7 @@ interface QueuePatient {
   reason: string
   priority: "Normal" | "Urgent"
   checkInTime: Date
-  status: "Scheduled" | "Arrived" | "InQueue" | "InProgress" | "Completed" | "Cancelled"
+  status: "Scheduled" | "Arrived" | "InQueue" | "InProgress" | "OnHold" | "NoShow" | "Completed" | "Cancelled"
   doctorName?: string
 }
 
@@ -65,7 +65,7 @@ export function DoctorQueue({ doctorId, userRole }: DoctorQueueProps) {
 
       const list = Array.isArray(response.data) ? response.data : []
       const queueData: QueuePatient[] = list
-        .filter((apt: any) => apt.status === "Scheduled" || apt.status === "Arrived" || apt.status === "InQueue" || apt.status === "InProgress")
+        .filter((apt: any) => apt.status === "Scheduled" || apt.status === "Arrived" || apt.status === "InQueue" || apt.status === "InProgress" || apt.status === "OnHold")
         .map((apt: any) => ({
           id: apt.id,
           doctorId: apt.doctorId,
@@ -119,7 +119,11 @@ export function DoctorQueue({ doctorId, userRole }: DoctorQueueProps) {
     return () => source.close()
   }, [doctorId, userRole, selectedDate, selectedDoctorId])
 
-  const updateStatus = async (appointmentId: string, status: "InQueue" | "InProgress", expectedCurrentStatus: QueuePatient["status"]) => {
+  const updateStatus = async (
+    appointmentId: string,
+    status: "InQueue" | "InProgress",
+    expectedCurrentStatus: QueuePatient["status"],
+  ) => {
     setUpdatingId(appointmentId)
     const response = await api.appointments.updateStatus(appointmentId, status, expectedCurrentStatus)
     setUpdatingId(null)
@@ -146,7 +150,7 @@ export function DoctorQueue({ doctorId, userRole }: DoctorQueueProps) {
     userRole === "doctor" || selectedDoctorId === "all"
       ? queue
       : queue.filter((q) => q.doctorId === selectedDoctorId)
-  const waitingCount = selectedDoctorQueue.filter((item) => item.status === "Arrived" || item.status === "InQueue").length
+  const waitingCount = selectedDoctorQueue.filter((item) => item.status === "Arrived" || item.status === "InQueue" || item.status === "OnHold").length
   const activeInProgress = selectedDoctorQueue.filter((q) => q.status === "InProgress").length
   const waitingForSend = selectedDoctorQueue.filter((q) => q.status === "InQueue").length
   const displayedQueue = [...selectedDoctorQueue].sort((a, b) => a.checkInTime.getTime() - b.checkInTime.getTime())
@@ -162,14 +166,14 @@ export function DoctorQueue({ doctorId, userRole }: DoctorQueueProps) {
       const items = queue.filter((q) => q.doctorId === id)
       const current = items.find((q) => q.status === "InProgress") || null
       const next = items
-        .filter((q) => q.status === "InQueue" || q.status === "Arrived" || q.status === "Scheduled")
+        .filter((q) => q.status === "InQueue" || q.status === "Arrived" || q.status === "OnHold" || q.status === "Scheduled")
         .sort((a, b) => a.checkInTime.getTime() - b.checkInTime.getTime())[0] || null
       return {
         doctorId: id,
         doctorName: doctorNameById.get(id) || "Unknown Doctor",
         current,
         next,
-        waiting: items.filter((q) => q.status === "InQueue" || q.status === "Arrived").length,
+        waiting: items.filter((q) => q.status === "InQueue" || q.status === "Arrived" || q.status === "OnHold").length,
       }
     })
     .filter((b) => b.doctorId !== "all")
@@ -186,6 +190,17 @@ export function DoctorQueue({ doctorId, userRole }: DoctorQueueProps) {
 
   return (
     <div className="space-y-6">
+      <Card className="border-primary/25">
+        <CardHeader className="pb-2">
+          <CardTitle className="text-base">{userRole === "doctor" ? "Doctor Flow (Simple)" : "Reception Flow (Simple)"}</CardTitle>
+          <CardDescription>
+            {userRole === "doctor"
+              ? "Step 1: See waiting patient. Step 2: Start consultation. Step 3: Complete diagnosis."
+              : "Step 1: Mark patient arrived. Step 2: Add patient to queue. Step 3: Doctor starts consultation."}
+          </CardDescription>
+        </CardHeader>
+      </Card>
+
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-3xl font-bold tracking-tight">Patient Queue</h1>
@@ -314,20 +329,23 @@ export function DoctorQueue({ doctorId, userRole }: DoctorQueueProps) {
                   <Button onClick={() => { window.location.href = `/patients/${patient.patientId}` }} variant="outline">
                     View Patient
                   </Button>
-                  {userRole !== "doctor" && patient.status === "Scheduled" && (
+                  {userRole !== "doctor" && (patient.status === "Scheduled" || patient.status === "Arrived") && (
                     <Button
-                      onClick={() => updateStatus(patient.appointmentId, "InQueue", "Scheduled")}
+                      onClick={() => updateStatus(patient.appointmentId, "InQueue", patient.status)}
                       disabled={updatingId === patient.appointmentId}
                     >
-                      {updatingId === patient.appointmentId ? "Updating..." : "Add to Queue"}
+                      {updatingId === patient.appointmentId ? "Updating..." : "Step 1: Add to Queue"}
                     </Button>
                   )}
                   {userRole !== "doctor" && patient.status === "InQueue" && (
+                    <Badge variant="secondary">Waiting for doctor</Badge>
+                  )}
+                  {userRole === "doctor" && (patient.status === "InQueue" || patient.status === "Arrived" || patient.status === "OnHold") && (
                     <Button
-                      onClick={() => updateStatus(patient.appointmentId, "InProgress", "InQueue")}
+                      onClick={() => updateStatus(patient.appointmentId, "InProgress", patient.status)}
                       disabled={updatingId === patient.appointmentId}
                     >
-                      {updatingId === patient.appointmentId ? "Updating..." : "Send to Doctor"}
+                      {updatingId === patient.appointmentId ? "Updating..." : "Step 2: Start Consultation"}
                     </Button>
                   )}
                   {patient.status === "InProgress" && (

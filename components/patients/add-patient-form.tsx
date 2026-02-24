@@ -11,6 +11,7 @@ import { Badge } from "@/components/ui/badge"
 import { Plus, X, Loader2 } from "lucide-react"
 import { useToast } from "@/hooks/use-toast"
 import { api } from "@/lib/api-client"
+import { normalizeIndianPhone } from "@/lib/india"
 
 interface DoctorOption {
   id: string
@@ -212,12 +213,11 @@ export function AddPatientForm() {
       return
     }
 
-    const normalizedPhone = formData.phone.trim().replace(/\s+/g, "").replace(/-/g, "")
-    const phoneDigits = normalizedPhone.replace(/\D/g, "")
-    if (!/^\+?[0-9]+$/.test(normalizedPhone) || phoneDigits.length < 8 || phoneDigits.length > 15) {
+    const normalizedPhone = normalizeIndianPhone(formData.phone)
+    if (!normalizedPhone) {
       toast({
         title: "Invalid phone number",
-        description: "Phone number must be 8 to 15 digits and can include an optional leading +.",
+        description: "Use a valid mobile number (for India: +91XXXXXXXXXX or 10 digits starting with 6-9).",
         variant: "destructive",
       })
       return
@@ -254,6 +254,7 @@ export function AddPatientForm() {
       bloodGroup: formData.bloodGroup || undefined,
       allergies,
       email: formData.email || undefined,
+      notes: formData.notes || undefined,
       insuranceInfo:
         formData.insuranceProvider && formData.insurancePolicyNumber
           ? {
@@ -317,6 +318,15 @@ export function AddPatientForm() {
 
   return (
     <div className="space-y-6">
+      <Card className="border-primary/25">
+        <CardHeader className="pb-2">
+          <CardTitle className="text-base">Simple Front Desk Steps</CardTitle>
+          <CardDescription>
+            Step 1: Enter basic patient details. Step 2: Select doctor. Step 3: Click "Save & Send to Queue".
+          </CardDescription>
+        </CardHeader>
+      </Card>
+
       <div>
         <h2 className="text-2xl font-bold tracking-tight">Quick Patient Intake</h2>
         <p className="text-muted-foreground">Minimal fields first. Optional details can be added only if needed.</p>

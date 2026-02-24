@@ -2,11 +2,12 @@ import { NextRequest, NextResponse } from "next/server";
 import db from "@/lib/db";
 import * as bcrypt from "bcryptjs";
 import { z } from "zod";
-import { requirePermission } from "@/lib/rbac";
+import { requirePermission, getClientIp, getUserAgent } from "@/lib/rbac";
+import { rateLimiter } from "@/lib/rate-limit";
 
 const makeAdminSchema = z.object({
   name: z.string().trim().min(2, "Name must be at least 2 characters"),
-  email: z.string().trim().email("Invalid email address"),
+  email: z.string().trim().toLowerCase().email("Invalid email address"),
   password: z.string().min(8, "Password must be at least 8 characters")
     .regex(/[A-Z]/, "Password must contain at least one uppercase letter")
     .regex(/[a-z]/, "Password must contain at least one lowercase letter")
@@ -16,8 +17,16 @@ const makeAdminSchema = z.object({
 
 export async function POST(request: NextRequest) {
   try {
-    const existingAdminCount = await db.user.count({ where: { role: "admin" } });
-    if (existingAdminCount > 0) {
+    const activeAdminCount = await db.user.count({ where: { role: "admin", isActive: true } });
+    const clientIp = getClientIp(request);
+    if (rateLimiter.isRateLimited(`makeadmin:${clientIp}`, 1, 60_000)) {
+      return NextResponse.json(
+        { error: "Too many requests. Please wait before retrying admin setup." },
+        { status: 429 }
+      );
+    }
+
+    if (activeAdminCount > 0) {
       const authResult = await requirePermission(request, "settings:write");
       if (!authResult.authorized) {
         return authResult.response;
@@ -40,11 +49,36 @@ export async function POST(request: NextRequest) {
     }
 
     const { name, email, password, clinicId } = parsed.data;
+
+    if (activeAdminCount === 0) {
+      const isProduction = process.env.NODE_ENV === "production";
+      const bootstrapSecret = process.env.ADMIN_BOOTSTRAP_TOKEN || process.env.MAKEADMIN_SECRET_TOKEN;
+      const providedToken =
+        request.headers.get("x-admin-bootstrap-token") ||
+        String((body as any)?.bootstrapToken || "");
+
+      if (isProduction) {
+        if (!bootstrapSecret) {
+          return NextResponse.json(
+            { error: "Admin bootstrap is disabled in production. Set ADMIN_BOOTSTRAP_TOKEN to enable it." },
+            { status: 403 }
+          );
+        }
+        if (providedToken !== bootstrapSecret) {
+          return NextResponse.json(
+            { error: "Invalid admin bootstrap token" },
+            { status: 403 }
+          );
+        }
+      }
+    }
+
     const existing = await db.user.findUnique({ where: { email } });
     if (existing) {
       return NextResponse.json({ error: "Email already registered" }, { status: 400 });
     }
 
+    const resolvedClinicId = clinicId || "clinic_1";
     const hashedPassword = await bcrypt.hash(password, 10);
     const created = await db.user.create({
       data: {
@@ -52,7 +86,7 @@ export async function POST(request: NextRequest) {
         email,
         password: hashedPassword,
         role: "admin",
-        clinicId: clinicId || "clinic_1",
+        clinicId: resolvedClinicId,
         isActive: true,
       },
       select: {
@@ -61,6 +95,23 @@ export async function POST(request: NextRequest) {
         email: true,
         role: true,
         clinicId: true,
+      },
+    });
+
+    await db.auditLog.create({
+      data: {
+        userId: created.id,
+        action: "CREATE",
+        entityType: "User",
+        entityId: created.id,
+        changes: {
+          after: {
+            role: "admin",
+            bootstrap: activeAdminCount === 0,
+          },
+        },
+        ipAddress: clientIp,
+        userAgent: getUserAgent(request),
       },
     });
 

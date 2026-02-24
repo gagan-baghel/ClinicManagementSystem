@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { appointmentService } from "@/services/appointment-service";
 import { requireAnyPermission } from "@/lib/rbac";
 import { publishAppointmentRealtimeEvent } from "@/lib/realtime";
+import { isAppointmentStatus } from "@/lib/workflow";
+import db from "@/lib/db";
 
 export async function GET(request: NextRequest) {
     const authResult = await requireAnyPermission(request, ["appointments:read"]);
@@ -45,11 +47,34 @@ export async function GET(request: NextRequest) {
 
         const isObjectId = (value: string) => /^[a-fA-F0-9]{24}$/.test(value);
         const scopedDoctorId = authResult.user.role === "doctor" ? authResult.user.id : undefined;
+        const clinicIdScope = authResult.user.clinicId || "clinic_1";
+
+        // Scope non-doctor appointment reads to the same clinic's doctors.
+        if (authResult.user.role !== "doctor") {
+            filter.doctor = { clinicId: clinicIdScope };
+        }
 
         // Doctor filter
         if (authResult.user.role === "doctor" && scopedDoctorId && isObjectId(scopedDoctorId)) {
             filter.doctorId = scopedDoctorId;
         } else if (doctorId && isObjectId(doctorId)) {
+            if (authResult.user.role !== "doctor") {
+                const selectedDoctor = await db.user.findFirst({
+                    where: {
+                        id: doctorId,
+                        role: "doctor",
+                        isActive: true,
+                        clinicId: clinicIdScope,
+                    },
+                    select: { id: true },
+                });
+                if (!selectedDoctor) {
+                    return NextResponse.json(
+                        { error: "Doctor not found in your clinic." },
+                        { status: 404 }
+                    );
+                }
+            }
             filter.doctorId = doctorId;
         }
 
@@ -104,6 +129,34 @@ export async function POST(request: NextRequest) {
             );
         }
 
+        if (authResult.user.role === "doctor" && doctorId !== authResult.user.id) {
+            return NextResponse.json(
+                { error: "Doctor can only create appointments assigned to themselves." },
+                { status: 403 }
+            );
+        }
+
+        const clinicIdScope = authResult.user.clinicId || "clinic_1";
+        const selectedDoctor = await db.user.findFirst({
+            where: {
+                id: doctorId,
+                role: "doctor",
+                isActive: true,
+                clinicId: clinicIdScope,
+            },
+            select: {
+                id: true,
+                name: true,
+            },
+        });
+
+        if (!selectedDoctor) {
+            return NextResponse.json(
+                { error: "Selected doctor is not available in your clinic." },
+                { status: 400 }
+            );
+        }
+
         const parsedDate = new Date(date);
         if (Number.isNaN(parsedDate.getTime())) {
             return NextResponse.json(
@@ -139,7 +192,9 @@ export async function POST(request: NextRequest) {
                 error.message.includes("time slot") ||
                 error.message.includes("working hours") ||
                 error.message.includes("time format") ||
-                error.message.includes("already scheduled")
+                error.message.includes("already scheduled") ||
+                error.message.includes("in the past") ||
+                error.message.includes("unavailable")
             ) {
                 return NextResponse.json(
                     { error: error.message },
@@ -163,7 +218,7 @@ export async function PATCH(request: NextRequest) {
 
     try {
         const body = await request.json();
-        const { id, status, expectedCurrentStatus, allowNoPrescription } = body;
+        const { id, status, expectedCurrentStatus, allowNoPrescription, reason, cancellationReason } = body;
 
         if (!id || !status) {
             return NextResponse.json(
@@ -172,8 +227,19 @@ export async function PATCH(request: NextRequest) {
             );
         }
 
+        if (!isAppointmentStatus(status)) {
+            return NextResponse.json(
+                { error: "Invalid appointment status" },
+                { status: 400 }
+            );
+        }
+
         const updated = await appointmentService.updateStatus(id, status, expectedCurrentStatus, {
             allowNoPrescription: Boolean(allowNoPrescription),
+            transitionReason: status === "Cancelled" ? String(cancellationReason || reason || "").trim() : undefined,
+        }, {
+            id: authResult.user.id,
+            role: authResult.user.role as "admin" | "doctor" | "receptionist",
         });
         publishAppointmentRealtimeEvent("updated", updated.id);
         return NextResponse.json(updated);
@@ -185,7 +251,15 @@ export async function PATCH(request: NextRequest) {
                 error.message.includes("already has a patient in progress") ||
                 error.message.includes("before saving prescription") ||
                 error.message.includes("Appointment not found") ||
-                error.message.includes("Status changed by another user")
+                error.message.includes("Status changed by another user") ||
+                error.message.includes("Invalid appointment status") ||
+                error.message.includes("Invalid status transition") ||
+                error.message.includes("cannot move appointment") ||
+                error.message.includes("Doctor can only update appointments") ||
+                error.message.includes("Only doctor or admin can start consultation") ||
+                error.message.includes("Doctor can only start consultation") ||
+                error.message.includes("Start consultation first") ||
+                error.message.includes("Cancellation reason is required")
             ) {
                 return NextResponse.json(
                     { error: error.message },

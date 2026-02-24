@@ -5,10 +5,10 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Alert, AlertDescription } from "@/components/ui/alert"
 import { AlertCircle, Eye, EyeOff, RefreshCw } from "lucide-react"
 import { useToast } from "@/hooks/use-toast"
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
 
 interface CreateUserDialogProps {
     onUserCreated: () => void
@@ -68,9 +68,11 @@ export function CreateUserDialog({ onUserCreated }: CreateUserDialogProps) {
                 throw new Error(data.error || "Failed to create user")
             }
 
+            const createdRole = data?.user?.role || formData.role
+
             toast({
                 title: "User created successfully",
-                description: `${formData.name} has been added to the system.`,
+                description: `${formData.name} has been added as ${String(createdRole).toUpperCase()}.`,
             })
 
             // Reset form
@@ -106,6 +108,7 @@ export function CreateUserDialog({ onUserCreated }: CreateUserDialogProps) {
     }
 
     const passwordStrength = getPasswordStrength(formData.password)
+    const selectedRoleLabel = formData.role === "doctor" ? "Doctor" : "Receptionist"
 
     return (
         <Dialog open={open} onOpenChange={setOpen}>
@@ -155,21 +158,48 @@ export function CreateUserDialog({ onUserCreated }: CreateUserDialogProps) {
 
                         <div className="space-y-2">
                             <Label htmlFor="role">Role</Label>
-                            <Select
+                            <RadioGroup
                                 value={formData.role}
-                                onValueChange={(value: "doctor" | "receptionist") =>
-                                    setFormData({ ...formData, role: value })
-                                }
-                                disabled={loading}
+                                onValueChange={(value) => setFormData({ ...formData, role: value as "doctor" | "receptionist" })}
+                                className="grid grid-cols-1 gap-2 sm:grid-cols-2"
                             >
-                                <SelectTrigger>
-                                    <SelectValue />
-                                </SelectTrigger>
-                                <SelectContent>
-                                    <SelectItem value="doctor">Doctor</SelectItem>
-                                    <SelectItem value="receptionist">Receptionist</SelectItem>
-                                </SelectContent>
-                            </Select>
+                                <label
+                                    htmlFor="role-doctor"
+                                    className={`cursor-pointer rounded-lg border p-3 transition-colors ${formData.role === "doctor"
+                                        ? "border-blue-500 bg-blue-500/10"
+                                        : "border-border bg-card/50"
+                                        }`}
+                                >
+                                    <div className="flex items-start gap-2">
+                                        <RadioGroupItem id="role-doctor" value="doctor" />
+                                        <div>
+                                            <p className="font-medium">Doctor</p>
+                                            <p className="text-xs text-muted-foreground">Consultation, diagnosis, prescription</p>
+                                        </div>
+                                    </div>
+                                </label>
+                                <label
+                                    htmlFor="role-receptionist"
+                                    className={`cursor-pointer rounded-lg border p-3 transition-colors ${formData.role === "receptionist"
+                                        ? "border-emerald-500 bg-emerald-500/10"
+                                        : "border-border bg-card/50"
+                                        }`}
+                                >
+                                    <div className="flex items-start gap-2">
+                                        <RadioGroupItem id="role-receptionist" value="receptionist" />
+                                        <div>
+                                            <p className="font-medium">Receptionist</p>
+                                            <p className="text-xs text-muted-foreground">Registration, queue handoff, billing</p>
+                                        </div>
+                                    </div>
+                                </label>
+                            </RadioGroup>
+                            <p className="text-xs text-muted-foreground">
+                                Role controls dashboard access. Doctor credentials open doctor workflow; receptionist credentials open front-desk workflow.
+                            </p>
+                            <p className="text-xs font-medium text-foreground">
+                                Creating account as: {selectedRoleLabel}
+                            </p>
                         </div>
 
                         <div className="space-y-2">
@@ -242,7 +272,7 @@ export function CreateUserDialog({ onUserCreated }: CreateUserDialogProps) {
                             Cancel
                         </Button>
                         <Button type="submit" disabled={loading}>
-                            {loading ? "Creating..." : "Create User"}
+                            {loading ? "Creating..." : `Create ${selectedRoleLabel}`}
                         </Button>
                     </DialogFooter>
                 </form>

@@ -4,6 +4,7 @@ import * as bcrypt from "bcryptjs";
 import { requirePermission, getClientIp, getUserAgent } from "@/lib/rbac";
 import { validateRequestBody } from "@/lib/rbac";
 import { createUserSchema, type CreateUserInput } from "@/lib/validation";
+import { ROLE_LIMITS } from "@/config/roles";
 
 export async function POST(request: NextRequest) {
     try {
@@ -20,14 +21,21 @@ export async function POST(request: NextRequest) {
         }
 
         const { email, password, name, role, clinicId } = validation.data;
+        const resolvedClinicId = clinicId || authResult.user.clinicId || "clinic_1";
 
-        // Platform limits
+        // Clinic role limits (count active users only)
         if (role === "doctor" || role === "receptionist") {
-            const roleCount = await db.user.count({ where: { role } });
-            const maxAllowed = role === "doctor" ? 3 : 2;
+            const roleCount = await db.user.count({
+                where: {
+                    role,
+                    clinicId: resolvedClinicId,
+                    isActive: true,
+                },
+            });
+            const maxAllowed = ROLE_LIMITS[role];
             if (roleCount >= maxAllowed) {
                 return NextResponse.json(
-                    { error: `Maximum ${maxAllowed} ${role}${maxAllowed > 1 ? "s" : ""} allowed on this platform` },
+                    { error: `Maximum ${maxAllowed} active ${role}${maxAllowed > 1 ? "s" : ""} allowed for this clinic` },
                     { status: 400 }
                 );
             }
@@ -55,7 +63,7 @@ export async function POST(request: NextRequest) {
                 password: hashedPassword,
                 name,
                 role,
-                clinicId: clinicId || authResult.user.clinicId,
+                clinicId: resolvedClinicId,
                 isActive: true
             }
         });
@@ -87,7 +95,7 @@ export async function POST(request: NextRequest) {
                 role: newUser.role,
                 clinicId: newUser.clinicId
             }
-        });
+        }, { status: 201 });
     } catch (error) {
         console.error("User registration error:", error);
         return NextResponse.json(

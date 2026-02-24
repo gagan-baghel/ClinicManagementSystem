@@ -36,20 +36,46 @@ export function LoginForm({ onLogin }: LoginFormProps) {
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 px-4">
-      <div className="w-full max-w-md space-y-4">
-        <Card className="border-slate-700/60 shadow-2xl">
+    <div className="relative min-h-screen overflow-hidden px-4 py-10">
+      <div className="pointer-events-none absolute -left-28 top-20 h-64 w-64 rounded-full bg-primary/15 blur-3xl" />
+      <div className="pointer-events-none absolute -right-24 bottom-10 h-72 w-72 rounded-full bg-sky-300/25 blur-3xl" />
+      <div className="relative mx-auto grid w-full max-w-5xl items-center gap-8 lg:grid-cols-[1.15fr_0.85fr]">
+        <section className="med-shell hidden p-8 lg:block">
+          <div className="inline-flex items-center gap-2 rounded-full bg-primary/10 px-3 py-1 text-xs font-semibold text-primary">
+            <Stethoscope className="h-4 w-4" />
+            Unified Clinic Workspace
+          </div>
+          <h1 className="mt-5 text-4xl font-bold text-foreground">
+            Clinical operations with reception, queue, consultation, and billing in one workflow.
+          </h1>
+          <p className="mt-4 max-w-xl text-sm text-muted-foreground">
+            Built for day-to-day hospital and clinic teams with real-time status movement from front desk to doctor and
+            discharge.
+          </p>
+          <div className="mt-8 grid gap-3 sm:grid-cols-2">
+            <div className="rounded-xl border border-primary/15 bg-primary/5 p-4 dark:border-blue-400/30 dark:bg-blue-500/10">
+              <p className="text-xs font-semibold uppercase tracking-wide text-primary dark:text-blue-200">Front Desk</p>
+              <p className="mt-1 text-sm text-foreground">Patient intake, scheduling, queue handoff, billing collection.</p>
+            </div>
+            <div className="rounded-xl border border-sky-200 bg-sky-50 p-4 dark:border-sky-500/35 dark:bg-sky-500/12">
+              <p className="text-xs font-semibold uppercase tracking-wide text-sky-700 dark:text-sky-200">Doctor Desk</p>
+              <p className="mt-1 text-sm text-foreground">History view, diagnosis capture, prescriptions, completion flow.</p>
+            </div>
+          </div>
+        </section>
+
+        <Card className="med-shell border-white/65 dark:border-slate-700/70">
           <CardHeader className="text-center">
-            <div className="flex justify-center mb-4">
-              <div className="p-3 bg-primary/10 rounded-full border border-primary/20">
+            <div className="mb-3 flex justify-center">
+              <div className="rounded-xl bg-primary/10 p-3">
                 <Stethoscope className="h-8 w-8 text-primary" />
               </div>
             </div>
             <CardTitle className="text-2xl font-bold">MediFlow Portal</CardTitle>
-            <CardDescription>Sign in to access your dashboard</CardDescription>
+            <CardDescription>Sign in to continue to your role dashboard</CardDescription>
           </CardHeader>
           <CardContent>
-            <form onSubmit={handleSubmit} className="space-y-4">
+            <form onSubmit={handleSubmit} className="space-y-5">
               {error && (
                 <Alert variant="destructive">
                   <AlertCircle className="h-4 w-4" />
@@ -98,7 +124,7 @@ export function LoginForm({ onLogin }: LoginFormProps) {
                 {isLoading ? "Signing in..." : "Sign In"}
               </Button>
             </form>
-            <div className="mt-6 pt-6 border-t">
+            <div className="mt-6 border-t border-border/70 pt-6">
               <p className="text-xs text-center text-muted-foreground">
                 No admin yet?{" "}
                 <Link href="/makeadmin" className="underline underline-offset-4">

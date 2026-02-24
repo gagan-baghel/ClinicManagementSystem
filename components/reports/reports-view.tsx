@@ -7,6 +7,7 @@ import { Download, Loader2, TrendingUp, Users, FileText, Calendar, RefreshCw, Ac
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { api } from "@/lib/api-client"
 import { useToast } from "@/hooks/use-toast"
+import { formatCurrency } from "@/lib/utils"
 
 interface DashboardStats {
   totalRevenue: number
@@ -180,7 +181,7 @@ export function ReportsView() {
             <CardTitle className="text-sm font-medium">Total Revenue</CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">Rs {stats.totalRevenue.toFixed(2)}</div>
+            <div className="text-2xl font-bold">{formatCurrency(stats.totalRevenue)}</div>
             <TrendingUp className="h-4 w-4 text-muted-foreground mt-2" />
           </CardContent>
         </Card>
@@ -274,7 +275,7 @@ export function ReportsView() {
                   <TableCell className="capitalize">{activity.type}</TableCell>
                   <TableCell>{activity.description}</TableCell>
                   <TableCell>{activity.status}</TableCell>
-                  <TableCell>{activity.amount !== undefined ? `Rs ${activity.amount.toFixed(2)}` : "-"}</TableCell>
+                  <TableCell>{activity.amount !== undefined ? formatCurrency(activity.amount) : "-"}</TableCell>
                   <TableCell>{new Date(activity.date).toLocaleString()}</TableCell>
                 </TableRow>
               ))}

@@ -9,11 +9,13 @@ import { Switch } from "@/components/ui/switch"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Badge } from "@/components/ui/badge"
 import { Plus, Loader2, RefreshCw } from "lucide-react"
 import { api } from "@/lib/api-client"
 import { useToast } from "@/hooks/use-toast"
 import { CreateUserDialog } from "@/components/users/create-user-dialog"
 import { useAuth } from "@/contexts/AuthContext"
+import { formatCurrency } from "@/lib/utils"
 
 interface PlatformUser {
   id: string
@@ -41,6 +43,7 @@ export function SettingsView() {
   const [services, setServices] = useState<ServiceRow[]>([])
   const [savingService, setSavingService] = useState(false)
   const [updatingUserId, setUpdatingUserId] = useState<string | null>(null)
+  const [updatingRoleUserId, setUpdatingRoleUserId] = useState<string | null>(null)
   const [updatingServiceId, setUpdatingServiceId] = useState<string | null>(null)
 
   const [searchUser, setSearchUser] = useState("")
@@ -151,6 +154,50 @@ export function SettingsView() {
     setUsers((prev) =>
       prev.map((u) => (u.id === targetUser.id ? { ...u, isActive: !targetUser.isActive } : u)),
     )
+  }
+
+  const changeUserRole = async (
+    targetUser: PlatformUser,
+    nextRole: Extract<PlatformUser["role"], "doctor" | "receptionist">,
+  ) => {
+    if (targetUser.role === nextRole) return
+
+    if (targetUser.id === currentUser?.id) {
+      toast({
+        title: "Cannot change current account role",
+        description: "Use another admin account if you need to adjust this role.",
+        variant: "destructive",
+      })
+      return
+    }
+
+    if (targetUser.role === "admin") {
+      toast({
+        title: "Admin role cannot be changed here",
+        description: "Create or manage admin accounts through admin setup flow.",
+        variant: "destructive",
+      })
+      return
+    }
+
+    setUpdatingRoleUserId(targetUser.id)
+    const response = await api.users.update(targetUser.id, { role: nextRole })
+    setUpdatingRoleUserId(null)
+
+    if (response.error) {
+      toast({
+        title: "Failed to change role",
+        description: response.error,
+        variant: "destructive",
+      })
+      return
+    }
+
+    setUsers((prev) => prev.map((u) => (u.id === targetUser.id ? { ...u, role: nextRole } : u)))
+    toast({
+      title: "Role updated",
+      description: `${targetUser.name} is now assigned as ${nextRole}.`,
+    })
   }
 
   const toggleServiceStatus = async (service: ServiceRow) => {
@@ -299,7 +346,25 @@ export function SettingsView() {
                     <TableRow key={platformUser.id}>
                       <TableCell className="font-medium">{platformUser.name}</TableCell>
                       <TableCell>{platformUser.email}</TableCell>
-                      <TableCell className="capitalize">{platformUser.role}</TableCell>
+                      <TableCell className="capitalize">
+                        {platformUser.role === "admin" ? (
+                          <Badge variant="destructive">Admin</Badge>
+                        ) : (
+                          <Select
+                            value={platformUser.role}
+                            onValueChange={(v: "doctor" | "receptionist") => changeUserRole(platformUser, v)}
+                            disabled={updatingRoleUserId === platformUser.id}
+                          >
+                            <SelectTrigger className="h-8 w-[150px]">
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="doctor">Doctor</SelectItem>
+                              <SelectItem value="receptionist">Receptionist</SelectItem>
+                            </SelectContent>
+                          </Select>
+                        )}
+                      </TableCell>
                       <TableCell>{platformUser.isActive ? "Active" : "Inactive"}</TableCell>
                       <TableCell>
                         <Switch
@@ -366,7 +431,7 @@ export function SettingsView() {
                   {services.map((service) => (
                     <TableRow key={service.id}>
                       <TableCell className="font-medium">{service.name}</TableCell>
-                      <TableCell>Rs {service.price.toFixed(2)}</TableCell>
+                      <TableCell>{formatCurrency(service.price)}</TableCell>
                       <TableCell>{service.active ? "Active" : "Inactive"}</TableCell>
                       <TableCell>
                         <Switch

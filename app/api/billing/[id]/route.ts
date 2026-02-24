@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAnyPermission } from "@/lib/rbac";
 import { billingService } from "@/services/billing-service";
+import { isPaymentMethod } from "@/lib/india";
 
 type RouteContext = { params: Promise<{ id: string }> };
 
@@ -56,6 +57,13 @@ export async function PATCH(request: NextRequest, { params }: RouteContext) {
             );
         }
 
+        if (!isPaymentMethod(paymentMethod)) {
+            return NextResponse.json(
+                { error: "Invalid payment method. Allowed: Cash, UPI, Card, NetBanking, Insurance" },
+                { status: 400 }
+            );
+        }
+
         const existingBill = await billingService.getById(id) as any;
         if (!existingBill) {
             return NextResponse.json(
@@ -73,10 +81,6 @@ export async function PATCH(request: NextRequest, { params }: RouteContext) {
                 .filter((item: any) => item.description.length > 0 && Number.isFinite(item.amount) && item.amount > 0)
             : [];
 
-        const currentSubtotal = Array.isArray(existingBill.items)
-            ? existingBill.items.reduce((sum: number, item: any) => sum + Number(item.amount || 0), 0)
-            : Number(existingBill.subtotal || 0);
-
         const effectiveTax = tax !== undefined ? Number(tax) : Number(existingBill.tax || 0);
         const effectiveDiscount = discount !== undefined ? Number(discount) : Number(existingBill.discount || 0);
         if (!Number.isFinite(effectiveTax) || !Number.isFinite(effectiveDiscount)) {
@@ -86,21 +90,7 @@ export async function PATCH(request: NextRequest, { params }: RouteContext) {
             );
         }
 
-        const projectedSubtotal =
-            currentSubtotal + normalizedAddItems.reduce((sum: number, item: any) => sum + Number(item.amount), 0);
-        const projectedTotal = projectedSubtotal + effectiveTax - effectiveDiscount;
-
-        const normalizedPaymentMethod = paymentMethod.trim().toLowerCase();
         const numericPaidAmount = Number(paidAmount);
-        if (
-            normalizedPaymentMethod === "cash" &&
-            Math.abs(numericPaidAmount - projectedTotal) > 0.01
-        ) {
-            return NextResponse.json(
-                { error: "Cash payment must be full payment equal to total amount" },
-                { status: 400 }
-            );
-        }
 
         const updated = await billingService.update(id, {
             paidAmount: numericPaidAmount,
@@ -111,8 +101,22 @@ export async function PATCH(request: NextRequest, { params }: RouteContext) {
         });
 
         return NextResponse.json(updated);
-    } catch (error) {
+    } catch (error: any) {
         console.error("Update bill error:", error);
+        if (typeof error?.message === "string" && (
+            error.message.includes("Bill") ||
+            error.message.includes("Tax") ||
+            error.message.includes("Discount") ||
+            error.message.includes("Paid amount") ||
+            error.message.includes("payment method") ||
+            error.message.includes("Final bill") ||
+            error.message.includes("Voided bill")
+        )) {
+            return NextResponse.json(
+                { error: error.message },
+                { status: 400 }
+            );
+        }
         return NextResponse.json(
             { error: "Failed to update bill" },
             { status: 500 }

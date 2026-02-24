@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { requireAnyPermission } from "@/lib/rbac"
-import { subscribeAppointments, type AppointmentRealtimeEvent } from "@/lib/realtime"
+import { fetchAppointmentRealtimeEvents } from "@/lib/realtime"
 
 export const dynamic = "force-dynamic"
 
@@ -17,18 +17,33 @@ export async function GET(request: NextRequest) {
   const stream = new ReadableStream({
     start(controller) {
       controller.enqueue(encodeSse({ type: "connected", ok: true, at: new Date().toISOString() }))
+      let cursorIso = new Date(Date.now() - 2000).toISOString()
 
-      const unsubscribe = subscribeAppointments((event: AppointmentRealtimeEvent) => {
-        controller.enqueue(encodeSse({ type: "appointment", ...event }))
-      })
+      const poll = async () => {
+        try {
+          const events = await fetchAppointmentRealtimeEvents(cursorIso, 200)
+          if (events.length > 0) {
+            events.forEach((event) => {
+              controller.enqueue(encodeSse({ type: "appointment", ...event }))
+            })
+            cursorIso = events[events.length - 1].at
+          }
+        } catch {
+          // keep connection alive even if one poll fails
+        }
+      }
 
       const heartbeat = setInterval(() => {
         controller.enqueue(`: heartbeat ${Date.now()}\n\n`)
       }, 25000)
+      const poller = setInterval(() => {
+        void poll()
+      }, 1200)
+      void poll()
 
       request.signal.addEventListener("abort", () => {
         clearInterval(heartbeat)
-        unsubscribe()
+        clearInterval(poller)
         controller.close()
       })
     },

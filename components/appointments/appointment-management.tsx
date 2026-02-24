@@ -31,8 +31,9 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Textarea } from "@/components/ui/textarea"
 import { useToast } from "@/hooks/use-toast"
 import { api } from "@/lib/api-client"
+import { normalizeIndianPhone } from "@/lib/india"
 
-type AppointmentStatus = "Scheduled" | "Arrived" | "InQueue" | "InProgress" | "Completed" | "Cancelled"
+type AppointmentStatus = "Scheduled" | "Arrived" | "InQueue" | "InProgress" | "OnHold" | "NoShow" | "Completed" | "Cancelled"
 
 interface DoctorOption {
   id: string
@@ -112,6 +113,10 @@ function getStatusLabel(status: AppointmentStatus) {
       return "In Queue"
     case "InProgress":
       return "In Progress"
+    case "OnHold":
+      return "On Hold"
+    case "NoShow":
+      return "No Show"
     default:
       return status
   }
@@ -129,6 +134,10 @@ function getStatusColor(status: AppointmentStatus) {
       return "default"
     case "Completed":
       return "default"
+    case "OnHold":
+      return "secondary"
+    case "NoShow":
+      return "destructive"
     case "Cancelled":
       return "destructive"
     default:
@@ -147,7 +156,10 @@ export function AppointmentManagement({ user }: AppointmentManagementProps) {
   const [isSaving, setIsSaving] = useState(false)
   const [isCheckingOutId, setIsCheckingOutId] = useState<string | null>(null)
   const [isCompletingId, setIsCompletingId] = useState<string | null>(null)
+  const [isCancellingId, setIsCancellingId] = useState<string | null>(null)
   const [pendingNoPrescriptionId, setPendingNoPrescriptionId] = useState<string | null>(null)
+  const [cancelTarget, setCancelTarget] = useState<AppointmentRow | null>(null)
+  const [cancelReason, setCancelReason] = useState("")
   const [dialogOpen, setDialogOpen] = useState(false)
 
   const [selectedPatient, setSelectedPatient] = useState("")
@@ -314,6 +326,17 @@ export function AppointmentManagement({ user }: AppointmentManagementProps) {
     let patientIdToUse = selectedPatient
 
     if (!patientIdToUse && quickRegister) {
+      const normalizedQuickPhone = normalizeIndianPhone(quickPhone)
+      if (!normalizedQuickPhone) {
+        setIsSaving(false)
+        toast({
+          title: "Invalid phone number",
+          description: "Use a valid mobile number (for India: +91XXXXXXXXXX or 10 digits starting with 6-9).",
+          variant: "destructive",
+        })
+        return
+      }
+
       const quickParsedAge = Number.parseInt(quickAge || "30", 10)
       if (!Number.isFinite(quickParsedAge) || quickParsedAge < 0 || quickParsedAge > 150) {
         setIsSaving(false)
@@ -329,7 +352,7 @@ export function AppointmentManagement({ user }: AppointmentManagementProps) {
         name: quickName.trim(),
         age: quickParsedAge,
         gender: quickGender,
-        phone: quickPhone.trim(),
+        phone: normalizedQuickPhone,
       })
 
       if (createPatientRes.error || !createPatientRes.data) {
@@ -400,6 +423,57 @@ export function AppointmentManagement({ user }: AppointmentManagementProps) {
     router.push("/billing")
   }
 
+  const handleCancelAppointment = async () => {
+    if (!cancelTarget) return
+    const reason = cancelReason.trim()
+    if (reason.length < 3) {
+      toast({
+        title: "Reason required",
+        description: "Please enter a short cancellation reason.",
+        variant: "destructive",
+      })
+      return
+    }
+
+    setIsCancellingId(cancelTarget.id)
+    const response = await api.appointments.cancel(cancelTarget.id, reason)
+    setIsCancellingId(null)
+
+    if (response.error) {
+      toast({
+        title: "Failed to cancel appointment",
+        description: response.error,
+        variant: "destructive",
+      })
+      return
+    }
+
+    toast({
+      title: "Appointment cancelled",
+      description: "Cancellation reason has been recorded.",
+    })
+    setCancelTarget(null)
+    setCancelReason("")
+    fetchAppointments()
+  }
+
+  const handleMarkNoShow = async (appointmentId: string, expectedCurrentStatus: AppointmentStatus) => {
+    const response = await api.appointments.updateStatus(appointmentId, "NoShow", expectedCurrentStatus)
+    if (response.error) {
+      toast({
+        title: "Unable to mark no-show",
+        description: response.error,
+        variant: "destructive",
+      })
+      return
+    }
+    toast({
+      title: "Marked as no-show",
+      description: "This visit is closed as no-show.",
+    })
+    fetchAppointments()
+  }
+
   const handleMarkDiagnosisComplete = async (appointmentId: string) => {
     setIsCompletingId(appointmentId)
     const response = await api.appointments.updateStatus(appointmentId, "Completed", "InProgress")
@@ -420,6 +494,29 @@ export function AppointmentManagement({ user }: AppointmentManagementProps) {
     toast({
       title: "Diagnosis marked complete",
       description: "Reception can now send the next patient.",
+    })
+    fetchAppointments()
+  }
+
+  const handleDoctorStatusMove = async (
+    appointmentId: string,
+    status: AppointmentStatus,
+    expectedCurrentStatus: AppointmentStatus,
+    successTitle: string,
+    successDescription: string,
+  ) => {
+    const response = await api.appointments.updateStatus(appointmentId, status, expectedCurrentStatus)
+    if (response.error) {
+      toast({
+        title: "Status update blocked",
+        description: response.error,
+        variant: "destructive",
+      })
+      return
+    }
+    toast({
+      title: successTitle,
+      description: successDescription,
     })
     fetchAppointments()
   }
@@ -456,10 +553,10 @@ export function AppointmentManagement({ user }: AppointmentManagementProps) {
   const currentDoctorAppointment = useMemo(() => {
     if (user.role !== "doctor") return null
     const weighted = [...appointments]
-      .filter((a) => a.status === "InProgress" || a.status === "InQueue" || a.status === "Scheduled")
+      .filter((a) => a.status === "InProgress" || a.status === "InQueue" || a.status === "OnHold" || a.status === "Scheduled")
       .sort((a, b) => {
         const weight = (status: AppointmentStatus) =>
-          status === "InProgress" ? 0 : status === "InQueue" || status === "Arrived" ? 1 : 2
+          status === "InProgress" ? 0 : status === "InQueue" || status === "Arrived" || status === "OnHold" ? 1 : 2
         const wA = weight(a.status)
         const wB = weight(b.status)
         if (wA !== wB) return wA - wB
@@ -469,11 +566,22 @@ export function AppointmentManagement({ user }: AppointmentManagementProps) {
   }, [appointments, user.role])
 
   const scheduledCount = todayAppointments.filter((a) => a.status === "Scheduled").length
-  const inQueueCount = todayAppointments.filter((a) => a.status === "InQueue" || a.status === "Arrived").length
+  const inQueueCount = todayAppointments.filter((a) => a.status === "InQueue" || a.status === "Arrived" || a.status === "OnHold").length
   const completedCount = todayAppointments.filter((a) => a.status === "Completed").length
 
   return (
     <div className="space-y-4 sm:space-y-6">
+      <Card className="border-primary/25">
+        <CardHeader className="pb-2">
+          <CardTitle className="text-base">{user.role === "doctor" ? "Doctor Daily Flow" : "Front Desk Daily Flow"}</CardTitle>
+          <CardDescription>
+            {user.role === "doctor"
+              ? "1) Open current patient  2) Create prescription  3) Mark diagnosis complete."
+              : "1) Create appointment  2) Add/Send patient in queue  3) Open billing after completion."}
+          </CardDescription>
+        </CardHeader>
+      </Card>
+
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div>
           <h2 className="text-xl sm:text-2xl font-bold tracking-tight">Appointment Management</h2>
@@ -634,7 +742,7 @@ export function AppointmentManagement({ user }: AppointmentManagementProps) {
                 View Patient
               </Button>
               <Button onClick={() => openPrescription(currentDoctorAppointment)}>
-                Create Prescription
+                Step 2: Create Prescription
               </Button>
               {currentDoctorAppointment.status === "InProgress" && (
                 <Button
@@ -642,7 +750,39 @@ export function AppointmentManagement({ user }: AppointmentManagementProps) {
                   onClick={() => handleMarkDiagnosisComplete(currentDoctorAppointment.id)}
                   disabled={isCompletingId === currentDoctorAppointment.id}
                 >
-                  {isCompletingId === currentDoctorAppointment.id ? "Completing..." : "Mark Diagnosis Complete"}
+                  {isCompletingId === currentDoctorAppointment.id ? "Completing..." : "Step 3: Mark Complete"}
+                </Button>
+              )}
+              {currentDoctorAppointment.status === "InProgress" && (
+                <Button
+                  variant="outline"
+                  onClick={() =>
+                    handleDoctorStatusMove(
+                      currentDoctorAppointment.id,
+                      "OnHold",
+                      "InProgress",
+                      "Consultation on hold",
+                      "Patient kept on hold. Resume when ready.",
+                    )
+                  }
+                >
+                  Put On Hold
+                </Button>
+              )}
+              {currentDoctorAppointment.status === "OnHold" && (
+                <Button
+                  variant="outline"
+                  onClick={() =>
+                    handleDoctorStatusMove(
+                      currentDoctorAppointment.id,
+                      "InProgress",
+                      "OnHold",
+                      "Consultation resumed",
+                      "Patient moved back to active consultation.",
+                    )
+                  }
+                >
+                  Resume Consultation
                 </Button>
               )}
             </div>
@@ -740,18 +880,79 @@ export function AppointmentManagement({ user }: AppointmentManagementProps) {
                                 {isCompletingId === appointment.id ? "Completing..." : "Complete"}
                               </Button>
                             )}
+                            {appointment.status === "InProgress" && (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() =>
+                                  handleDoctorStatusMove(
+                                    appointment.id,
+                                    "OnHold",
+                                    "InProgress",
+                                    "Consultation on hold",
+                                    "Patient moved to hold state.",
+                                  )
+                                }
+                              >
+                                Hold
+                              </Button>
+                            )}
+                            {appointment.status === "OnHold" && (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() =>
+                                  handleDoctorStatusMove(
+                                    appointment.id,
+                                    "InProgress",
+                                    "OnHold",
+                                    "Consultation resumed",
+                                    "Patient moved back to active consultation.",
+                                  )
+                                }
+                              >
+                                Resume
+                              </Button>
+                            )}
                           </div>
-                        ) : appointment.status === "Completed" ? (
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            disabled={isCheckingOutId === appointment.id}
-                            onClick={() => handleCheckout(appointment.id)}
-                          >
-                            {isCheckingOutId === appointment.id ? "Processing..." : "Go to Billing"}
-                          </Button>
                         ) : (
-                          <span className="text-xs text-muted-foreground">-</span>
+                          <div className="flex flex-wrap gap-2">
+                            {appointment.status === "Completed" ? (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                disabled={isCheckingOutId === appointment.id}
+                                onClick={() => handleCheckout(appointment.id)}
+                              >
+                                {isCheckingOutId === appointment.id ? "Processing..." : "Go to Billing"}
+                              </Button>
+                            ) : (
+                              <>
+                                {(appointment.status === "Scheduled" || appointment.status === "Arrived" || appointment.status === "InQueue") && (
+                                  <Button
+                                    size="sm"
+                                    variant="secondary"
+                                    onClick={() => handleMarkNoShow(appointment.id, appointment.status)}
+                                  >
+                                    Mark No-show
+                                  </Button>
+                                )}
+                                {appointment.status !== "Cancelled" && appointment.status !== "NoShow" && (
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    disabled={isCancellingId === appointment.id}
+                                    onClick={() => {
+                                      setCancelTarget(appointment)
+                                      setCancelReason("")
+                                    }}
+                                  >
+                                    {isCancellingId === appointment.id ? "Cancelling..." : "Cancel"}
+                                  </Button>
+                                )}
+                              </>
+                            )}
+                          </div>
                         )}
                       </TableCell>
                     </TableRow>
@@ -765,6 +966,32 @@ export function AppointmentManagement({ user }: AppointmentManagementProps) {
           )}
         </CardContent>
       </Card>
+
+      <AlertDialog open={Boolean(cancelTarget)} onOpenChange={(open) => !open && setCancelTarget(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Cancel appointment?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This action records cancellation in audit history and removes patient from active queue.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <div className="space-y-2">
+            <Label htmlFor="cancel-reason">Cancellation reason *</Label>
+            <Textarea
+              id="cancel-reason"
+              value={cancelReason}
+              onChange={(e) => setCancelReason(e.target.value)}
+              placeholder="e.g. Patient requested reschedule"
+            />
+          </div>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Back</AlertDialogCancel>
+            <AlertDialogAction onClick={handleCancelAppointment}>
+              Confirm Cancel
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <AlertDialog open={Boolean(pendingNoPrescriptionId)} onOpenChange={(open) => !open && setPendingNoPrescriptionId(null)}>
         <AlertDialogContent>

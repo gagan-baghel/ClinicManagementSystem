@@ -9,10 +9,12 @@ export async function GET(request: NextRequest) {
     }
 
     try {
+        const clinicIdScope = authResult.user.clinicId || "clinic_1";
         const doctors = await db.user.findMany({
             where: {
                 role: "doctor",
                 isActive: true,
+                clinicId: clinicIdScope,
             },
             select: {
                 id: true,

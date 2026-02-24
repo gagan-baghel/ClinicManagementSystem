@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { patientService } from "@/services/patient-service";
 import { requireAnyPermission, getClientIp, getUserAgent } from "@/lib/rbac";
 import db from "@/lib/db";
+import { normalizeIndianPhone } from "@/lib/india";
 
 function serializeError(error: any) {
     return {
@@ -63,10 +64,17 @@ export async function POST(request: NextRequest) {
         const body = await request.json().catch(() => ({} as any));
         const normalizedName = String(body?.name ?? "").trim();
         const rawPhone = String(body?.phone ?? "").trim();
-        const normalizedPhone = rawPhone.replace(/\s+/g, "").replace(/-/g, "");
+        const normalizedPhone = normalizeIndianPhone(rawPhone);
+        const normalizedEmail =
+            body?.email && String(body.email).trim().length > 0
+                ? String(body.email).trim().toLowerCase()
+                : undefined;
+        const normalizedNotes =
+            body?.notes && String(body.notes).trim().length > 0
+                ? String(body.notes).trim()
+                : undefined;
         const normalizedGender = String(body?.gender ?? "");
         const normalizedAge = Number.parseInt(String(body?.age ?? ""), 10);
-        const phoneDigits = normalizedPhone.replace(/\D/g, "");
 
         const details: Array<{ field: string; message: string }> = [];
         if (!normalizedName || normalizedName.length < 2) {
@@ -78,12 +86,16 @@ export async function POST(request: NextRequest) {
         if (!["Male", "Female", "Other"].includes(normalizedGender)) {
             details.push({ field: "gender", message: "Gender must be Male, Female, or Other" });
         }
-        if (!normalizedPhone) {
+        if (!rawPhone) {
             details.push({ field: "phone", message: "Phone number is required" });
-        } else if (!/^\+?[0-9]+$/.test(normalizedPhone)) {
-            details.push({ field: "phone", message: "Phone number can contain only digits and optional leading +" });
-        } else if (phoneDigits.length < 8 || phoneDigits.length > 15) {
-            details.push({ field: "phone", message: "Phone number must be between 8 and 15 digits" });
+        } else if (!normalizedPhone) {
+            details.push({
+                field: "phone",
+                message: "Use a valid mobile number (for India: +91XXXXXXXXXX or 10 digits starting with 6-9)",
+            });
+        }
+        if (normalizedEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+            details.push({ field: "email", message: "Enter a valid email address" });
         }
 
         if (details.length > 0) {
@@ -102,8 +114,10 @@ export async function POST(request: NextRequest) {
             name: normalizedName,
             age: normalizedAge,
             gender: normalizedGender,
-            phone: normalizedPhone,
+            phone: normalizedPhone as string,
+            email: normalizedEmail,
             address: body?.address ? String(body.address) : undefined,
+            notes: normalizedNotes,
             bloodGroup: body?.bloodGroup ? String(body.bloodGroup) : undefined,
             allergies: Array.isArray(body?.allergies)
                 ? body.allergies.filter((x: any) => typeof x === "string" && x.trim().length > 0)

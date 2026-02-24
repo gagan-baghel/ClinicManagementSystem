@@ -52,7 +52,7 @@ export async function GET(request: NextRequest) {
                         lt: tomorrow,
                     },
                     status: {
-                        in: ["Scheduled", "Arrived", "InQueue", "InProgress"],
+                        in: ["Scheduled", "Arrived", "InQueue", "InProgress", "OnHold"],
                     },
                 },
             });
@@ -61,7 +61,7 @@ export async function GET(request: NextRequest) {
         // Get next patient for doctors
         let nextPatient = null;
         if (userRole === 'doctor') {
-            const nextAppointment = await db.appointment.findFirst({
+            const queueAppointments = await db.appointment.findMany({
                 where: {
                     doctorId: authResult.user.id,
                     date: {
@@ -69,17 +69,32 @@ export async function GET(request: NextRequest) {
                         lt: tomorrow,
                     },
                     status: {
-                        in: ["Scheduled", "Arrived", "InQueue"],
+                        in: ["Scheduled", "Arrived", "InQueue", "OnHold"],
                     },
                 },
                 include: {
                     patient: true,
                 },
-                orderBy: [
-                    { status: "asc" }, // InQueue first
-                    { checkInTime: "asc" },
-                ],
+                orderBy: [{ checkInTime: "asc" }, { date: "asc" }],
+                take: 20,
             });
+
+            const statusWeight: Record<string, number> = {
+                InQueue: 0,
+                Arrived: 1,
+                OnHold: 2,
+                Scheduled: 3,
+            };
+
+            const nextAppointment = queueAppointments
+                .sort((a, b) => {
+                    const weightA = statusWeight[a.status] ?? 99;
+                    const weightB = statusWeight[b.status] ?? 99;
+                    if (weightA !== weightB) return weightA - weightB;
+                    const timeA = a.checkInTime ? new Date(a.checkInTime).getTime() : new Date(a.date).getTime();
+                    const timeB = b.checkInTime ? new Date(b.checkInTime).getTime() : new Date(b.date).getTime();
+                    return timeA - timeB;
+                })[0];
 
             if (nextAppointment) {
                 nextPatient = {

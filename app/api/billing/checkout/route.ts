@@ -38,16 +38,30 @@ export async function POST(request: NextRequest) {
     }
 
     const encounterId = appointment.encounter?.id;
+    if (!encounterId) {
+      return NextResponse.json(
+        { error: "Consultation encounter not found. Start and complete consultation before checkout." },
+        { status: 400 }
+      );
+    }
 
-    if (encounterId) {
-      const existingBill = await db.bill.findFirst({
-        where: { encounterId },
-        include: { items: true, patient: true },
-      });
+    if (appointment.status !== "Completed") {
+      return NextResponse.json(
+        { error: "Checkout is available after consultation is marked completed." },
+        { status: 400 }
+      );
+    }
 
-      if (existingBill) {
-        return NextResponse.json({ bill: existingBill, created: false });
-      }
+    const existingBill = await db.bill.findFirst({
+      where: {
+        encounterId,
+        billStatus: { not: "VOID" },
+      },
+      include: { items: true, patient: true },
+    });
+
+    if (existingBill) {
+      return NextResponse.json({ bill: existingBill, created: false });
     }
 
     const serviceCandidates = await db.service.findMany({ where: { active: true }, orderBy: { name: "asc" } });
@@ -64,7 +78,7 @@ export async function POST(request: NextRequest) {
 
     const bill = await billingService.create({
       patientId: appointment.patientId,
-      encounterId: encounterId || undefined,
+      encounterId,
       items: [
         {
           description: itemDescription,

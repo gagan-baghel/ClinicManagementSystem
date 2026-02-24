@@ -98,6 +98,12 @@ export async function POST(request: NextRequest) {
                 { status: 400 }
             );
         }
+        if (!encounterId && !appointmentId) {
+            return NextResponse.json(
+                { error: "Provide encounterId or appointmentId to attach prescription." },
+                { status: 400 }
+            );
+        }
 
         if (items.length === 0) {
             return NextResponse.json(
@@ -106,53 +112,48 @@ export async function POST(request: NextRequest) {
             );
         }
 
-        const consultService =
-            (await db.service.findFirst({
-                where: {
-                    active: true,
-                    name: { contains: "consult", mode: "insensitive" },
-                },
-                select: { name: true, price: true },
-            })) ||
-            (await db.service.findFirst({
-                where: {
-                    active: true,
-                    name: { contains: "visit", mode: "insensitive" },
-                },
-                select: { name: true, price: true },
-            }));
-
-        const defaultBillItem = {
-            description: consultService?.name ?? "Consultation",
-            amount: consultService?.price ?? 500,
-        };
-
         const txResult = await db.$transaction(async (tx) => {
             let resolvedEncounterId: string = encounterId;
             let resolvedAppointmentId: string = appointmentId;
 
-            if (!resolvedEncounterId) {
-                if (!resolvedAppointmentId) {
-                    const createdAppointment = await tx.appointment.create({
-                        data: {
-                            patientId,
-                            doctorId: doctorIdForWrite,
-                            date: new Date(),
-                            time: time || new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
-                            status: "InProgress",
-                            type: "Consultation",
-                            reason: chiefComplaint || instructions || "Prescription consultation",
-                            priority: priority || "Normal",
-                            checkInTime: new Date(),
-                        },
-                    });
-                    resolvedAppointmentId = createdAppointment.id;
+            if (resolvedEncounterId) {
+                const existingEncounter = await tx.encounter.findUnique({
+                    where: { id: resolvedEncounterId },
+                    include: {
+                        appointment: true,
+                    },
+                });
+
+                if (!existingEncounter) {
+                    throw Object.assign(new Error("Encounter not found"), { code: "ENCOUNTER_NOT_FOUND" });
+                }
+
+                if (existingEncounter.patientId !== patientId) {
+                    throw Object.assign(new Error("Patient does not match encounter"), { code: "PATIENT_MISMATCH" });
+                }
+
+                if (existingEncounter.doctorId !== doctorIdForWrite) {
+                    throw Object.assign(new Error("Doctor can only prescribe for assigned encounter"), { code: "FORBIDDEN_ENCOUNTER" });
+                }
+
+                resolvedAppointmentId = existingEncounter.appointmentId;
+            } else if (resolvedAppointmentId) {
+                const appointment = await tx.appointment.findUnique({
+                    where: { id: resolvedAppointmentId },
+                });
+                if (!appointment) {
+                    throw Object.assign(new Error("Appointment not found"), { code: "APPOINTMENT_NOT_FOUND" });
+                }
+                if (appointment.patientId !== patientId) {
+                    throw Object.assign(new Error("Patient does not match appointment"), { code: "PATIENT_MISMATCH" });
+                }
+                if (appointment.doctorId !== doctorIdForWrite) {
+                    throw Object.assign(new Error("Doctor can only prescribe for assigned appointment"), { code: "FORBIDDEN_APPOINTMENT" });
                 }
 
                 const existingEncounter = await tx.encounter.findUnique({
                     where: { appointmentId: resolvedAppointmentId },
                 });
-
                 if (existingEncounter) {
                     resolvedEncounterId = existingEncounter.id;
                 } else {
@@ -162,13 +163,17 @@ export async function POST(request: NextRequest) {
                             patientId,
                             doctorId: doctorIdForWrite,
                             chiefComplaint: chiefComplaint || instructions || "Consultation",
-                            diagnosis,
+                            diagnosis: diagnosis || "Under evaluation",
                             notes: pharmacyNotes,
-                            status: "Completed",
+                            status: "InProgress",
                         },
                     });
                     resolvedEncounterId = createdEncounter.id;
                 }
+            }
+
+            if (!resolvedEncounterId) {
+                throw Object.assign(new Error("Encounter resolution failed"), { code: "ENCOUNTER_NOT_FOUND" });
             }
 
             const existingPrescription = await tx.prescription.findUnique({
@@ -202,42 +207,12 @@ export async function POST(request: NextRequest) {
 
             await tx.encounter.update({
                 where: { id: resolvedEncounterId },
-                data: { status: "Completed" },
+                data: {
+                    diagnosis,
+                    notes: pharmacyNotes || undefined,
+                    status: "InProgress",
+                },
             });
-
-            await tx.appointment.update({
-                where: { id: resolvedAppointmentId },
-                data: { status: "Completed", completedAt: new Date() },
-            });
-
-            const existingBill = await tx.bill.findFirst({
-                where: { encounterId: resolvedEncounterId },
-            });
-
-            if (!existingBill) {
-                await tx.bill.create({
-                    data: {
-                        patientId,
-                        encounterId: resolvedEncounterId,
-                        subtotal: defaultBillItem.amount,
-                        tax: 0,
-                        discount: 0,
-                        totalAmount: defaultBillItem.amount,
-                        paidAmount: 0,
-                        balanceAmount: defaultBillItem.amount,
-                        status: "Pending",
-                        paymentMethod: "Cash",
-                        items: {
-                            create: [
-                                {
-                                    description: defaultBillItem.description,
-                                    amount: defaultBillItem.amount,
-                                },
-                            ],
-                        },
-                    },
-                });
-            }
 
             await tx.patient.update({
                 where: { id: patientId },
@@ -301,6 +276,18 @@ export async function POST(request: NextRequest) {
             return NextResponse.json(
                 { error: "A prescription already exists for this encounter" },
                 { status: 409 }
+            );
+        }
+        if (
+            error.code === "ENCOUNTER_NOT_FOUND" ||
+            error.code === "APPOINTMENT_NOT_FOUND" ||
+            error.code === "PATIENT_MISMATCH" ||
+            error.code === "FORBIDDEN_ENCOUNTER" ||
+            error.code === "FORBIDDEN_APPOINTMENT"
+        ) {
+            return NextResponse.json(
+                { error: error.message },
+                { status: 400 }
             );
         }
 

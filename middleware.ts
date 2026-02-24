@@ -24,9 +24,9 @@ const PROTECTED_PREFIXES = [
 ];
 
 const ROLE_ROUTES: Record<string, string[]> = {
-    admin: ['/dashboard', '/users', '/settings', '/reports'],
+    admin: ['/dashboard', '/users', '/settings', '/reports', '/patients', '/add-patient', '/appointments', '/queue', '/prescriptions', '/billing'],
     receptionist: ['/dashboard', '/patients', '/add-patient', '/appointments', '/queue', '/billing'],
-    doctor: ['/dashboard', '/prescriptions', '/patients', '/billing', '/reports', '/appointments'],
+    doctor: ['/dashboard', '/queue', '/prescriptions', '/patients', '/billing', '/reports', '/appointments'],
 };
 
 function isProtectedPath(pathname: string) {

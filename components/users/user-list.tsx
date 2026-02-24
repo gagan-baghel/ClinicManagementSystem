@@ -9,6 +9,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
 import { UserStatusBadge } from "./user-status-badge"
 import { useToast } from "@/hooks/use-toast"
 import { formatDistanceToNow } from "date-fns"
+import { useAuth } from "@/contexts/AuthContext"
 
 interface User {
     id: string
@@ -28,8 +29,18 @@ interface UserListProps {
 export function UserList({ users, onUserUpdated }: UserListProps) {
     const [loading, setLoading] = useState<string | null>(null)
     const { toast } = useToast()
+    const { user: currentUser } = useAuth()
 
     const toggleUserStatus = async (userId: string, currentStatus: boolean) => {
+        if (currentUser?.id === userId && currentStatus) {
+            toast({
+                title: "Cannot deactivate current account",
+                description: "Use another admin account to deactivate this user.",
+                variant: "destructive",
+            })
+            return
+        }
+
         setLoading(userId)
         try {
             const response = await fetch(`/api/users/${userId}`, {
@@ -53,6 +64,46 @@ export function UserList({ users, onUserUpdated }: UserListProps) {
             toast({
                 title: "Error",
                 description: error.message || "Failed to update user",
+                variant: "destructive",
+            })
+        } finally {
+            setLoading(null)
+        }
+    }
+
+    const changeUserRole = async (userId: string, role: "doctor" | "receptionist") => {
+        if (currentUser?.id === userId) {
+            toast({
+                title: "Cannot change your own role",
+                description: "Use another admin account to modify this user.",
+                variant: "destructive",
+            })
+            return
+        }
+
+        setLoading(userId)
+        try {
+            const response = await fetch(`/api/users/${userId}`, {
+                method: "PATCH",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ role }),
+            })
+
+            if (!response.ok) {
+                const data = await response.json()
+                throw new Error(data.error || "Failed to change role")
+            }
+
+            toast({
+                title: "Role updated",
+                description: `User role changed to ${role}.`,
+            })
+
+            onUserUpdated()
+        } catch (error: any) {
+            toast({
+                title: "Error",
+                description: error.message || "Failed to change role",
                 variant: "destructive",
             })
         } finally {
@@ -118,6 +169,23 @@ export function UserList({ users, onUserUpdated }: UserListProps) {
                                         <DropdownMenuContent align="end">
                                             <DropdownMenuLabel>Actions</DropdownMenuLabel>
                                             <DropdownMenuSeparator />
+                                            {user.role !== "admin" && (
+                                                <>
+                                                    <DropdownMenuItem
+                                                        onClick={() => changeUserRole(user.id, "doctor")}
+                                                        disabled={loading === user.id || user.role === "doctor"}
+                                                    >
+                                                        Set as Doctor
+                                                    </DropdownMenuItem>
+                                                    <DropdownMenuItem
+                                                        onClick={() => changeUserRole(user.id, "receptionist")}
+                                                        disabled={loading === user.id || user.role === "receptionist"}
+                                                    >
+                                                        Set as Receptionist
+                                                    </DropdownMenuItem>
+                                                    <DropdownMenuSeparator />
+                                                </>
+                                            )}
                                             <DropdownMenuItem
                                                 onClick={() => toggleUserStatus(user.id, user.isActive)}
                                                 disabled={loading === user.id}

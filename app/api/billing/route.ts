@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { billingService } from "@/services/billing-service";
 import { requireAnyPermission, getClientIp, getUserAgent } from "@/lib/rbac";
 import db from "@/lib/db";
+import { isPaymentMethod } from "@/lib/india";
 
 export async function GET(request: NextRequest) {
     const authResult = await requireAnyPermission(request, ["billing:read"]);
@@ -73,6 +74,12 @@ export async function POST(request: NextRequest) {
                 { status: 400 }
             );
         }
+        if (!encounterId) {
+            return NextResponse.json(
+                { error: "encounterId is required. Bills must be linked to a consultation encounter." },
+                { status: 400 }
+            );
+        }
 
         if (!paymentMethod) {
             return NextResponse.json(
@@ -81,14 +88,21 @@ export async function POST(request: NextRequest) {
             );
         }
 
+        if (!isPaymentMethod(String(paymentMethod))) {
+            return NextResponse.json(
+                { error: "Invalid payment method. Allowed: Cash, UPI, Card, NetBanking, Insurance" },
+                { status: 400 }
+            );
+        }
+
         const bill = await billingService.create({
             patientId,
             encounterId,
             items,
-            tax: tax || 0,
-            discount: discount || 0,
+            tax: Number(tax || 0),
+            discount: Number(discount || 0),
             paymentMethod,
-            paidAmount: paidAmount || 0,
+            paidAmount: Number(paidAmount || 0),
             dueDate: dueDate ? new Date(dueDate) : undefined,
         });
 
@@ -112,8 +126,21 @@ export async function POST(request: NextRequest) {
         });
 
         return NextResponse.json(bill, { status: 201 });
-    } catch (error) {
+    } catch (error: any) {
         console.error("Create bill error:", error);
+        if (typeof error?.message === "string" && (
+            error.message.includes("Bill") ||
+            error.message.includes("Encounter") ||
+            error.message.includes("Tax") ||
+            error.message.includes("Discount") ||
+            error.message.includes("Paid amount") ||
+            error.message.includes("payment method")
+        )) {
+            return NextResponse.json(
+                { error: error.message },
+                { status: 400 }
+            );
+        }
         return NextResponse.json(
             { error: "Failed to create bill" },
             { status: 500 }

@@ -273,6 +273,11 @@ export const api = {
         create: (data: any) => apiClient.post('/billing', data),
         update: (id: string, data: any) => apiClient.patch(`/billing/${id}`, data),
         checkout: (appointmentId: string) => apiClient.post('/billing/checkout', { appointmentId }),
+        void: (id: string, reason: string) => apiClient.post(`/billing/${id}/void`, { reason }),
+    },
+
+    payments: {
+        refund: (id: string, reason: string, amount?: number) => apiClient.post(`/payments/${id}/refund`, { reason, amount }),
     },
 
     // Prescriptions

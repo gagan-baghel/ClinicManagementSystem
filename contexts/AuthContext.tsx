@@ -96,18 +96,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             }
 
             // Role based access check
-            const allowedRoutes = ROLE_ROUTES[user.role];
-            // Simple check: does the allowed route list contain the base of current path?
-            // E.g. /patients/add -> check if /patients is allowed.
-            // This logic might need refinement depending on strictness.
-            const currentSection = "/" + pathname.split("/")[1];
-
-            // Allow dashboard for everyone if authenticated (roles.ts usually covers this)
-            if (currentSection !== "/" && currentSection !== "/dashboard") {
-                const isAllowed = allowedRoutes.some(route => route.startsWith(currentSection));
-                if (!isAllowed) {
-                    router.push("/dashboard");
-                }
+            const allowedRoutes = ROLE_ROUTES[user.role] || ["/dashboard"];
+            if (pathname !== "/" && pathname !== "/dashboard") {
+                const isAllowed = allowedRoutes.some(
+                    (route) => pathname === route || pathname.startsWith(`${route}/`)
+                );
+                if (!isAllowed) router.push("/dashboard");
             }
         }
     }, [user, isLoading, pathname, router]);

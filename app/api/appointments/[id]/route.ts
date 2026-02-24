@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { appointmentService } from "@/services/appointment-service";
 import { requireAnyPermission } from "@/lib/rbac";
 import { publishAppointmentRealtimeEvent } from "@/lib/realtime";
+import { isAppointmentStatus } from "@/lib/workflow";
 
 type RouteContext = { params: Promise<{ id: string }> };
 
@@ -23,6 +24,17 @@ export async function GET(
                 { error: "Appointment not found" },
                 { status: 404 }
             );
+        }
+
+        const clinicIdScope = authResult.user.clinicId || "clinic_1";
+        if (authResult.user.role !== "doctor") {
+            const appointmentClinicId = (appointment as any).doctor?.clinicId || null;
+            if (appointmentClinicId && appointmentClinicId !== clinicIdScope) {
+                return NextResponse.json(
+                    { error: "Appointment not found in your clinic" },
+                    { status: 404 }
+                );
+            }
         }
 
         return NextResponse.json(appointment);
@@ -47,18 +59,71 @@ export async function PATCH(
     try {
         const { id } = await params;
         const body = await request.json();
-        const { status, date, time, reason, notes, allowNoPrescription } = body;
+        const { status, date, time, reason, allowNoPrescription, cancellationReason } = body;
+
+        const existing = await appointmentService.getById(id);
+        if (!existing) {
+            return NextResponse.json(
+                { error: "Appointment not found" },
+                { status: 404 }
+            );
+        }
+
+        const clinicIdScope = authResult.user.clinicId || "clinic_1";
+        if (authResult.user.role !== "doctor") {
+            const appointmentClinicId = (existing as any).doctor?.clinicId || null;
+            if (appointmentClinicId && appointmentClinicId !== clinicIdScope) {
+                return NextResponse.json(
+                    { error: "Appointment not found in your clinic" },
+                    { status: 404 }
+                );
+            }
+        }
+
+        if (authResult.user.role === "doctor" && existing.doctorId !== authResult.user.id) {
+            return NextResponse.json(
+                { error: "Doctor can only update appointments assigned to them." },
+                { status: 403 }
+            );
+        }
 
         const updateData: any = {};
         if (status) updateData.status = status;
-        if (date) updateData.date = new Date(date);
+        if (date) {
+            const parsedDate = new Date(date);
+            if (Number.isNaN(parsedDate.getTime())) {
+                return NextResponse.json(
+                    { error: "Invalid appointment date" },
+                    { status: 400 }
+                );
+            }
+            updateData.date = parsedDate;
+        }
         if (time) updateData.time = time;
-        if (reason) updateData.reason = reason;
+        if (reason && status !== "Cancelled") updateData.reason = reason;
+
+        if (status && (date || time || (reason && status !== "Cancelled"))) {
+            return NextResponse.json(
+                { error: "Update status separately from schedule/details updates." },
+                { status: 400 }
+            );
+        }
 
         // If updating status, use the service method that handles timestamps
-        if (status && !date && !time && !reason) {
+        const hasStatusOnlyUpdate = Boolean(status && !date && !time && (!reason || status === "Cancelled"));
+        if (hasStatusOnlyUpdate) {
+            if (!isAppointmentStatus(status)) {
+                return NextResponse.json(
+                    { error: "Invalid appointment status" },
+                    { status: 400 }
+                );
+            }
             const updated = await appointmentService.updateStatus(id, status, undefined, {
                 allowNoPrescription: Boolean(allowNoPrescription),
+                transitionReason: status === "Cancelled" ? String(cancellationReason || reason || "").trim() : undefined,
+            }, {
+                id: authResult.user.id,
+                role: authResult.user.role as "admin" | "doctor" | "receptionist",
             });
             publishAppointmentRealtimeEvent("updated", updated.id);
             return NextResponse.json(updated);
@@ -73,7 +138,16 @@ export async function PATCH(
             if (
                 error.message.includes("time slot") ||
                 error.message.includes("working hours") ||
-                error.message.includes("time format")
+                error.message.includes("time format") ||
+                error.message.includes("in the past") ||
+                error.message.includes("unavailable") ||
+                error.message.includes("Invalid appointment status") ||
+                error.message.includes("Invalid status transition") ||
+                error.message.includes("cannot move appointment") ||
+                error.message.includes("Only doctor or admin can start consultation") ||
+                error.message.includes("Doctor can only start consultation") ||
+                error.message.includes("Start consultation first") ||
+                error.message.includes("Cancellation reason is required")
             ) {
                 return NextResponse.json(
                     { error: error.message },
@@ -102,11 +176,46 @@ export async function DELETE(
         const body = await request.json().catch(() => ({}));
         const { reason } = body;
 
-        const cancelled = await appointmentService.cancel(id, reason);
-        publishAppointmentRealtimeEvent("deleted", cancelled.id);
+        const existing = await appointmentService.getById(id);
+        if (!existing) {
+            return NextResponse.json(
+                { error: "Appointment not found" },
+                { status: 404 }
+            );
+        }
+
+        const clinicIdScope = authResult.user.clinicId || "clinic_1";
+        if (authResult.user.role !== "doctor") {
+            const appointmentClinicId = (existing as any).doctor?.clinicId || null;
+            if (appointmentClinicId && appointmentClinicId !== clinicIdScope) {
+                return NextResponse.json(
+                    { error: "Appointment not found in your clinic" },
+                    { status: 404 }
+                );
+            }
+        }
+
+        if (authResult.user.role === "doctor" && existing.doctorId !== authResult.user.id) {
+            return NextResponse.json(
+                { error: "Doctor can only cancel appointments assigned to them." },
+                { status: 403 }
+            );
+        }
+
+        const cancelled = await appointmentService.cancel(id, String(reason || ""), {
+            id: authResult.user.id,
+            role: authResult.user.role as "admin" | "doctor" | "receptionist",
+        });
+        publishAppointmentRealtimeEvent("updated", cancelled.id);
         return NextResponse.json(cancelled);
-    } catch (error) {
+    } catch (error: any) {
         console.error("Cancel appointment error:", error);
+        if (typeof error?.message === "string" && error.message.includes("Cancellation reason is required")) {
+            return NextResponse.json(
+                { error: "Cancellation reason is required" },
+                { status: 400 }
+            );
+        }
         return NextResponse.json(
             { error: "Failed to cancel appointment" },
             { status: 500 }
