@@ -11,7 +11,7 @@ export type AppointmentStatus =
 export type UserRole = "admin" | "doctor" | "receptionist";
 
 const APPOINTMENT_TRANSITIONS: Record<AppointmentStatus, AppointmentStatus[]> = {
-  Scheduled: ["Arrived", "InQueue", "NoShow", "Cancelled"],
+  Scheduled: ["Arrived", "InQueue", "InProgress", "NoShow", "Cancelled"],
   Arrived: ["InQueue", "InProgress", "OnHold", "NoShow", "Cancelled"],
   InQueue: ["InProgress", "OnHold", "NoShow", "Cancelled"],
   OnHold: ["InQueue", "InProgress", "NoShow", "Cancelled"],
@@ -30,6 +30,7 @@ const ROLE_TRANSITIONS: Record<UserRole, Partial<Record<AppointmentStatus, Appoi
     OnHold: ["InQueue", "NoShow", "Cancelled"],
   },
   doctor: {
+    Scheduled: ["InProgress"],
     Arrived: ["InProgress"],
     InQueue: ["InProgress"],
     OnHold: ["InProgress", "InQueue"],

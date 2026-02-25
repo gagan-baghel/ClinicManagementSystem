@@ -1,12 +1,12 @@
 "use client"
 
-import { useCallback, useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useRouter } from "next/navigation"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import { Calendar, Clock, Plus, Phone, Loader2 } from "lucide-react"
+import { Calendar, Clock, Plus, Phone, Loader2, RefreshCw } from "lucide-react"
 import {
   Dialog,
   DialogContent,
@@ -60,6 +60,7 @@ interface AppointmentRow {
   reason: string
   status: AppointmentStatus
   hasPrescription: boolean
+  startedAt?: string
 }
 
 interface AppointmentManagementProps {
@@ -106,6 +107,16 @@ function getNextClinicSlot(now = new Date()) {
   }
 }
 
+function getClinicTimeOptions(stepMinutes = 5) {
+  const options: string[] = []
+  for (let hour = CLINIC_OPEN_HOUR; hour < CLINIC_CLOSE_HOUR; hour++) {
+    for (let minute = 0; minute < 60; minute += stepMinutes) {
+      options.push(`${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`)
+    }
+  }
+  return options
+}
+
 function getStatusLabel(status: AppointmentStatus) {
   switch (status) {
     case "Arrived":
@@ -146,6 +157,10 @@ function getStatusColor(status: AppointmentStatus) {
   }
 }
 
+function getPrescriptionActionLabel(hasPrescription: boolean) {
+  return hasPrescription ? "Edit Prescription" : "Open Prescription"
+}
+
 export function AppointmentManagement({ user }: AppointmentManagementProps) {
   const { toast } = useToast()
   const router = useRouter()
@@ -169,13 +184,15 @@ export function AppointmentManagement({ user }: AppointmentManagementProps) {
   const [appointmentTime, setAppointmentTime] = useState("")
   const [reason, setReason] = useState("")
   const [priority, setPriority] = useState<"Normal" | "Urgent">("Normal")
+  const [emergencyOverride, setEmergencyOverride] = useState(false)
 
   const [quickRegister, setQuickRegister] = useState(false)
   const [quickName, setQuickName] = useState("")
   const [quickPhone, setQuickPhone] = useState("")
   const [quickAge, setQuickAge] = useState("30")
   const [quickGender, setQuickGender] = useState<"Male" | "Female" | "Other">("Male")
-  const [didAutoAdjustDate, setDidAutoAdjustDate] = useState(false)
+  const clinicTimeOptions = useMemo(() => getClinicTimeOptions(5), [])
+  const didAutoAlignDateRef = useRef(false)
 
   const fetchDoctors = useCallback(async () => {
     const response = await api.doctors.getAll()
@@ -203,7 +220,7 @@ export function AppointmentManagement({ user }: AppointmentManagementProps) {
     const response = await api.appointments.getAll({
       date: selectedDate,
       doctorId: user.role === "doctor" ? user.id : undefined,
-      limit: 200,
+      limit: 120,
     })
 
     if (!response.data || response.error) {
@@ -232,54 +249,52 @@ export function AppointmentManagement({ user }: AppointmentManagementProps) {
         reason: apt.reason || "Consultation",
         status: apt.status,
         hasPrescription: Boolean(apt.encounter?.prescription?.id),
+        startedAt: apt.startedAt || undefined,
       })),
     )
     setIsLoading(false)
   }, [doctors, selectedDate, toast, user.id, user.role])
 
   useEffect(() => {
-    const autoAdjustDoctorDate = async () => {
-      if (user.role !== "doctor" || didAutoAdjustDate) return
-      const res = await api.appointments.getAll({ limit: 200 })
-      if (res.error || !res.data || !Array.isArray(res.data)) return
-
-      const today = toLocalDateYYYYMMDD(new Date())
-      const doctorRows = res.data.filter((apt: any) => apt.doctorId === user.id)
-      if (doctorRows.length === 0) return
-
-      const future = doctorRows
-        .map((apt: any) => toLocalDateYYYYMMDD(new Date(apt.date)))
-        .filter((d: string) => d >= today)
-        .sort()
-
-      if (future.length > 0 && selectedDate < future[0]) {
-        setSelectedDate(future[0])
-      }
-      setDidAutoAdjustDate(true)
-    }
-
-    autoAdjustDoctorDate()
-  }, [didAutoAdjustDate, selectedDate, user.id, user.role])
-
-  useEffect(() => {
+    if (user.role === "doctor") return
     fetchDoctors()
     fetchPatients()
-  }, [fetchDoctors, fetchPatients])
+  }, [fetchDoctors, fetchPatients, user.role])
 
   useEffect(() => {
     fetchAppointments()
   }, [fetchAppointments])
 
   useEffect(() => {
-    const source = new EventSource("/api/realtime/appointments")
-    source.onmessage = () => {
-      fetchAppointments()
+    if (didAutoAlignDateRef.current) return
+
+    const alignDateWithAvailableAppointments = async () => {
+      const response = await api.appointments.getAll({
+        doctorId: user.role === "doctor" ? user.id : undefined,
+        limit: 200,
+      })
+      if (response.error || !response.data || !Array.isArray(response.data)) return
+
+      const availableDates = Array.from(
+        new Set(response.data.map((apt: any) => toLocalDateYYYYMMDD(new Date(apt.date)))),
+      ).sort()
+      if (availableDates.length === 0) return
+
+      if (availableDates.includes(selectedDate)) {
+        didAutoAlignDateRef.current = true
+        return
+      }
+
+      const today = toLocalDateYYYYMMDD(new Date())
+      const nextAvailableDate = availableDates.find((date) => date >= today) || availableDates[0]
+      if (nextAvailableDate && nextAvailableDate !== selectedDate) {
+        setSelectedDate(nextAvailableDate)
+      }
+      didAutoAlignDateRef.current = true
     }
-    source.onerror = () => {
-      source.close()
-    }
-    return () => source.close()
-  }, [fetchAppointments])
+
+    void alignDateWithAvailableAppointments()
+  }, [selectedDate, user.id, user.role])
 
   const resetCreateForm = () => {
     const slot = getNextClinicSlot()
@@ -289,6 +304,7 @@ export function AppointmentManagement({ user }: AppointmentManagementProps) {
     setAppointmentTime(slot.time)
     setReason("")
     setPriority("Normal")
+    setEmergencyOverride(false)
     setQuickRegister(false)
     setQuickName("")
     setQuickPhone("")
@@ -301,6 +317,15 @@ export function AppointmentManagement({ user }: AppointmentManagementProps) {
       toast({
         title: "Missing information",
         description: "Please fill all required appointment fields.",
+        variant: "destructive",
+      })
+      return
+    }
+
+    if (emergencyOverride && priority !== "Urgent") {
+      toast({
+        title: "Emergency override requires urgent priority",
+        description: "Set priority to Urgent to schedule outside standard clinic hours.",
         variant: "destructive",
       })
       return
@@ -379,6 +404,7 @@ export function AppointmentManagement({ user }: AppointmentManagementProps) {
       type: "Consultation",
       reason: reason.trim(),
       priority,
+      emergencyOverride,
     })
     setIsSaving(false)
 
@@ -552,20 +578,6 @@ export function AppointmentManagement({ user }: AppointmentManagementProps) {
   }
 
   const todayAppointments = appointments
-  const currentDoctorAppointment = useMemo(() => {
-    if (user.role !== "doctor") return null
-    const weighted = [...appointments]
-      .filter((a) => a.status === "InProgress" || a.status === "InQueue" || a.status === "OnHold" || a.status === "Scheduled")
-      .sort((a, b) => {
-        const weight = (status: AppointmentStatus) =>
-          status === "InProgress" ? 0 : status === "InQueue" || status === "Arrived" || status === "OnHold" ? 1 : 2
-        const wA = weight(a.status)
-        const wB = weight(b.status)
-        if (wA !== wB) return wA - wB
-        return a.time.localeCompare(b.time)
-      })
-    return weighted[0] || null
-  }, [appointments, user.role])
 
   const scheduledCount = todayAppointments.filter((a) => a.status === "Scheduled").length
   const inQueueCount = todayAppointments.filter((a) => a.status === "InQueue" || a.status === "Arrived" || a.status === "OnHold").length
@@ -669,11 +681,26 @@ export function AppointmentManagement({ user }: AppointmentManagementProps) {
                   </div>
                   <div className="space-y-2">
                     <Label>Time *</Label>
-                    <Input
-                      type="time"
-                      value={appointmentTime}
-                      onChange={(e) => setAppointmentTime(e.target.value)}
-                    />
+                    {emergencyOverride ? (
+                      <Input
+                        type="time"
+                        value={appointmentTime}
+                        onChange={(e) => setAppointmentTime(e.target.value)}
+                      />
+                    ) : (
+                      <Select value={appointmentTime} onValueChange={setAppointmentTime}>
+                        <SelectTrigger>
+                          <SelectValue placeholder="Select time" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {clinicTimeOptions.map((slot) => (
+                            <SelectItem key={slot} value={slot}>
+                              {slot}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    )}
                   </div>
                 </div>
 
@@ -689,6 +716,15 @@ export function AppointmentManagement({ user }: AppointmentManagementProps) {
                     </SelectContent>
                   </Select>
                 </div>
+
+                <label className="text-xs text-muted-foreground flex items-center gap-1">
+                  <input
+                    type="checkbox"
+                    checked={emergencyOverride}
+                    onChange={(e) => setEmergencyOverride(e.target.checked)}
+                  />
+                  Emergency case (allow outside 09:00-18:00, urgent only)
+                </label>
 
                 <div className="space-y-2">
                   <Label>Reason for Visit *</Label>
@@ -715,71 +751,6 @@ export function AppointmentManagement({ user }: AppointmentManagementProps) {
           </Dialog>
         )}
       </div>
-
-      {user.role === "doctor" && currentDoctorAppointment && (
-        <Card className="border-primary/30">
-          <CardHeader>
-            <CardTitle>Current Patient</CardTitle>
-            <CardDescription>
-              {currentDoctorAppointment.patientName} • {getStatusLabel(currentDoctorAppointment.status)} • {currentDoctorAppointment.time}
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <div className="text-sm mb-3">
-              <span className="font-medium">Reason:</span> {currentDoctorAppointment.reason || "Consultation"}
-            </div>
-            <div className="flex flex-wrap gap-2">
-              <Button variant="outline" onClick={() => router.push(`/patients/${currentDoctorAppointment.patientId}`)}>
-                View Patient
-              </Button>
-              <Button onClick={() => openPrescription(currentDoctorAppointment)}>
-                {currentDoctorAppointment.hasPrescription ? "Edit Prescription" : "Create Prescription"}
-              </Button>
-              {currentDoctorAppointment.status === "InProgress" && (
-                <Button
-                  variant="secondary"
-                  onClick={() => handleMarkDiagnosisComplete(currentDoctorAppointment.id)}
-                  disabled={isCompletingId === currentDoctorAppointment.id}
-                >
-                  {isCompletingId === currentDoctorAppointment.id ? "Completing..." : "Mark Complete"}
-                </Button>
-              )}
-              {currentDoctorAppointment.status === "InProgress" && (
-                <Button
-                  variant="outline"
-                  onClick={() =>
-                    handleDoctorStatusMove(
-                      currentDoctorAppointment.id,
-                      "OnHold",
-                      "InProgress",
-                      "Consultation on hold",
-                      "Patient kept on hold. Resume when ready.",
-                    )
-                  }
-                >
-                  Put On Hold
-                </Button>
-              )}
-              {currentDoctorAppointment.status === "OnHold" && (
-                <Button
-                  variant="outline"
-                  onClick={() =>
-                    handleDoctorStatusMove(
-                      currentDoctorAppointment.id,
-                      "InProgress",
-                      "OnHold",
-                      "Consultation resumed",
-                      "Patient moved back to active consultation.",
-                    )
-                  }
-                >
-                  Resume Consultation
-                </Button>
-              )}
-            </div>
-          </CardContent>
-        </Card>
-      )}
 
       <div className="grid gap-4 grid-cols-2 lg:grid-cols-4">
         <Card>
@@ -810,6 +781,14 @@ export function AppointmentManagement({ user }: AppointmentManagementProps) {
             <div className="flex items-center gap-2 w-full sm:w-auto">
               <Calendar className="h-4 w-4" />
               <Input type="date" value={selectedDate} onChange={(e) => setSelectedDate(e.target.value)} className="w-full sm:w-auto" />
+              <Button variant="outline" onClick={fetchAppointments} disabled={isLoading}>
+                {isLoading ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <RefreshCw className="h-4 w-4" />
+                )}
+                <span className="ml-2">Refresh</span>
+              </Button>
             </div>
           </div>
         </CardHeader>
@@ -859,7 +838,7 @@ export function AppointmentManagement({ user }: AppointmentManagementProps) {
                         {user.role === "doctor" ? (
                           <div className="flex gap-2">
                             <Button size="sm" variant="outline" onClick={() => openPrescription(appointment)}>
-                              {appointment.hasPrescription ? "Edit Prescription" : "Create Prescription"}
+                              {getPrescriptionActionLabel(appointment.hasPrescription)}
                             </Button>
                             {appointment.status === "InProgress" && (
                               <Button

@@ -78,12 +78,23 @@ export async function GET(request: NextRequest) {
             filter.doctorId = doctorId;
         }
 
-        // Queue view specific: if user is doctor and request 'queue', show today's queue
+        // Queue view specific: if user is doctor and request 'queue', show selected day queue.
         if (authResult.user.role === 'doctor' && view === 'queue') {
             if (!scopedDoctorId || !isObjectId(scopedDoctorId)) {
                 return NextResponse.json([]);
             }
-            const appointments = await appointmentService.getQueueForDoctor(scopedDoctorId);
+            let queueDate: Date | undefined;
+            if (date) {
+                const parsed = new Date(date);
+                if (Number.isNaN(parsed.getTime())) {
+                    return NextResponse.json(
+                        { error: "Invalid date format. Use ISO 8601 format (YYYY-MM-DD)" },
+                        { status: 400 }
+                    );
+                }
+                queueDate = parsed;
+            }
+            const appointments = await appointmentService.getQueueForDoctor(scopedDoctorId, queueDate);
             return NextResponse.json(appointments);
         }
 
@@ -112,7 +123,7 @@ export async function POST(request: NextRequest) {
 
     try {
         const body = await request.json();
-        const { patientId, doctorId, date, time, type, reason, priority } = body;
+        const { patientId, doctorId, date, time, type, reason, priority, emergencyOverride } = body;
 
         // Basic validation
         if (!patientId || !doctorId || !date || !time || !type) {
@@ -173,6 +184,8 @@ export async function POST(request: NextRequest) {
             type,
             reason,
             priority: priority || "Normal",
+        }, {
+            allowOutsideWorkingHours: Boolean(emergencyOverride),
         });
 
         publishAppointmentRealtimeEvent("created", appointment.id);
@@ -194,6 +207,7 @@ export async function POST(request: NextRequest) {
                 error.message.includes("time format") ||
                 error.message.includes("already scheduled") ||
                 error.message.includes("in the past") ||
+                error.message.includes("Emergency override") ||
                 error.message.includes("unavailable")
             ) {
                 return NextResponse.json(

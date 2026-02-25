@@ -26,6 +26,10 @@ export function LoginForm({ onLogin }: LoginFormProps) {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     setError("")
+    if (!email.trim() || !password) {
+      setError("Email and password are required.")
+      return
+    }
     setIsLoading(true)
 
     try {
@@ -75,7 +79,7 @@ export function LoginForm({ onLogin }: LoginFormProps) {
             <CardDescription>Sign in to continue to your role dashboard</CardDescription>
           </CardHeader>
           <CardContent>
-            <form onSubmit={handleSubmit} className="space-y-5">
+            <form onSubmit={handleSubmit} className="space-y-5" noValidate>
               {error && (
                 <Alert variant="destructive">
                   <AlertCircle className="h-4 w-4" />
@@ -91,7 +95,7 @@ export function LoginForm({ onLogin }: LoginFormProps) {
                   placeholder="Enter your email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  required
+                  autoComplete="email"
                   disabled={isLoading}
                 />
               </div>
@@ -105,7 +109,7 @@ export function LoginForm({ onLogin }: LoginFormProps) {
                     placeholder="Enter your password"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    required
+                    autoComplete="current-password"
                     disabled={isLoading}
                     className="pr-10"
                   />

@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Alert, AlertDescription } from "@/components/ui/alert";
-import { AlertCircle, CheckCircle2 } from "lucide-react";
+import { AlertCircle, CheckCircle2, Loader2 } from "lucide-react";
 
 export default function MakeAdminPage() {
   const [name, setName] = useState("");
@@ -22,17 +22,32 @@ export default function MakeAdminPage() {
     e.preventDefault();
     setError("");
     setSuccess("");
+    if (!name.trim() || !email.trim() || !password) {
+      setError("Name, email, and password are required.");
+      return;
+    }
     setLoading(true);
 
     try {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 15000);
       const res = await fetch("/api/auth/makeadmin", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ name, email, password, clinicId }),
+        signal: controller.signal,
       });
-      const data = await res.json();
+      clearTimeout(timeout);
+      const contentType = res.headers.get("content-type") || "";
+      const data = contentType.includes("application/json") ? await res.json() : {};
 
       if (!res.ok) {
+        if (res.status === 429) {
+          throw new Error(data?.error || "Too many requests. Please wait a minute and try again.");
+        }
+        if (res.status === 401 || res.status === 403) {
+          throw new Error(data?.error || "You are not authorized to create admin right now.");
+        }
         const details = Array.isArray(data?.details)
           ? data.details.map((d: any) => `${d.field}: ${d.message}`).join(", ")
           : "";
@@ -44,6 +59,10 @@ export default function MakeAdminPage() {
       setEmail("");
       setPassword("");
     } catch (err: any) {
+      if (err?.name === "AbortError") {
+        setError("Request timed out. Please try again.");
+        return;
+      }
       setError(err?.message || "Failed to create admin.");
     } finally {
       setLoading(false);
@@ -51,8 +70,8 @@ export default function MakeAdminPage() {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 px-4">
-      <Card className="w-full max-w-md border-slate-700/60 shadow-2xl">
+    <div className="min-h-screen flex items-center justify-center bg-background px-4">
+      <Card className="w-full max-w-md border-border shadow-2xl">
         <CardHeader>
           <CardTitle>Create Admin</CardTitle>
           <CardDescription>
@@ -60,7 +79,7 @@ export default function MakeAdminPage() {
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <form className="space-y-4" onSubmit={handleSubmit}>
+          <form className="space-y-4" onSubmit={handleSubmit} noValidate>
             {error && (
               <Alert variant="destructive">
                 <AlertCircle className="h-4 w-4" />
@@ -81,7 +100,7 @@ export default function MakeAdminPage() {
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder="Clinic Admin"
-                required
+                autoComplete="name"
                 disabled={loading}
               />
             </div>
@@ -94,7 +113,7 @@ export default function MakeAdminPage() {
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="admin@clinic.com"
-                required
+                autoComplete="email"
                 disabled={loading}
               />
             </div>
@@ -107,7 +126,7 @@ export default function MakeAdminPage() {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="Strong password"
-                required
+                autoComplete="new-password"
                 disabled={loading}
               />
             </div>
@@ -124,6 +143,7 @@ export default function MakeAdminPage() {
             </div>
 
             <Button type="submit" className="w-full" disabled={loading}>
+              {loading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
               {loading ? "Creating..." : "Create Admin"}
             </Button>
           </form>
@@ -138,4 +158,3 @@ export default function MakeAdminPage() {
     </div>
   );
 }
-

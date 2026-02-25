@@ -26,6 +26,14 @@ interface AppointmentFilter {
     };
 }
 
+interface AppointmentCreateOptions {
+    allowOutsideWorkingHours?: boolean;
+}
+
+interface AppointmentUpdateOptions {
+    allowOutsideWorkingHours?: boolean;
+}
+
 const CLINIC_OPEN_MINUTES = 9 * 60;   // 09:00
 const CLINIC_CLOSE_MINUTES = 18 * 60; // 18:00
 const SLOT_MINUTES = 30;
@@ -267,7 +275,10 @@ export const appointmentService = {
         return { total, scheduled, completed, cancelled };
     },
 
-    create: async (data: Omit<Prisma.AppointmentCreateInput, "status">): Promise<Appointment> => {
+    create: async (
+        data: Omit<Prisma.AppointmentCreateInput, "status">,
+        options?: AppointmentCreateOptions
+    ): Promise<Appointment> => {
         const doctorId = data.doctor?.connect?.id;
         const appointmentDate = data.date as Date;
         const appointmentTime = data.time as string;
@@ -283,7 +294,13 @@ export const appointmentService = {
             throw new Error("Invalid appointment time format");
         }
 
-        if (!isWithinClinicHours(requestedMinutes)) {
+        const isEmergencyOverride = Boolean(options?.allowOutsideWorkingHours);
+        const isUrgent = (data.priority as string) === "Urgent";
+        if (isEmergencyOverride && !isUrgent) {
+            throw new Error("Emergency override is allowed only for urgent appointments.");
+        }
+
+        if (!isWithinClinicHours(requestedMinutes) && !(isEmergencyOverride && isUrgent)) {
             throw new Error("Appointment is outside clinic working hours (09:00-18:00)");
         }
 
@@ -347,7 +364,11 @@ export const appointmentService = {
         });
     },
 
-    update: async (id: string, data: Partial<Appointment>): Promise<Appointment> => {
+    update: async (
+        id: string,
+        data: Partial<Appointment>,
+        options?: AppointmentUpdateOptions
+    ): Promise<Appointment> => {
         if (data.time || data.date || data.doctorId) {
             const existing = await db.appointment.findUnique({
                 where: { id },
@@ -356,6 +377,7 @@ export const appointmentService = {
                     doctorId: true,
                     date: true,
                     time: true,
+                    priority: true,
                 },
             });
 
@@ -366,6 +388,7 @@ export const appointmentService = {
             const nextDoctorId = data.doctorId || existing.doctorId;
             const nextDate = data.date ? new Date(data.date as any) : existing.date;
             const nextTime = data.time || existing.time;
+            const nextPriority = (data.priority as string) || existing.priority;
 
             await assertDoctorAssignable(nextDoctorId);
 
@@ -374,7 +397,13 @@ export const appointmentService = {
                 throw new Error("Invalid appointment time format");
             }
 
-            if (!isWithinClinicHours(nextMinutes)) {
+            const isEmergencyOverride = Boolean(options?.allowOutsideWorkingHours);
+            const isUrgent = nextPriority === "Urgent";
+            if (isEmergencyOverride && !isUrgent) {
+                throw new Error("Emergency override is allowed only for urgent appointments.");
+            }
+
+            if (!isWithinClinicHours(nextMinutes) && !(isEmergencyOverride && isUrgent)) {
                 throw new Error("Appointment is outside clinic working hours (09:00-18:00)");
             }
 
@@ -610,18 +639,18 @@ export const appointmentService = {
         );
     },
 
-    getQueueForDoctor: async (doctorId: string): Promise<Appointment[]> => {
-        const today = new Date();
-        today.setHours(0, 0, 0, 0);
-        const tomorrow = new Date(today);
-        tomorrow.setDate(tomorrow.getDate() + 1);
+    getQueueForDoctor: async (doctorId: string, targetDate?: Date): Promise<Appointment[]> => {
+        const dayStart = targetDate ? new Date(targetDate) : new Date();
+        dayStart.setHours(0, 0, 0, 0);
+        const dayEnd = new Date(dayStart);
+        dayEnd.setDate(dayEnd.getDate() + 1);
 
         const queue = await db.appointment.findMany({
             where: {
                 doctorId,
                 date: {
-                    gte: today,
-                    lt: tomorrow,
+                    gte: dayStart,
+                    lt: dayEnd,
                 },
                 status: {
                     in: ["Scheduled", "Arrived", "InQueue", "InProgress", "OnHold"],

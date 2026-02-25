@@ -63,6 +63,16 @@ function getNextClinicSlot(now = new Date()) {
   }
 }
 
+function getClinicTimeOptions(stepMinutes = 5) {
+  const options: string[] = []
+  for (let hour = CLINIC_OPEN_HOUR; hour < CLINIC_CLOSE_HOUR; hour++) {
+    for (let minute = 0; minute < 60; minute += stepMinutes) {
+      options.push(`${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`)
+    }
+  }
+  return options
+}
+
 export function AddPatientForm() {
   const { toast } = useToast()
   const router = useRouter()
@@ -75,6 +85,7 @@ export function AddPatientForm() {
   const [showAdvanced, setShowAdvanced] = useState(false)
   const [submitMode, setSubmitMode] = useState<"save" | "queue">("save")
   const defaultSlot = getNextClinicSlot()
+  const clinicTimeOptions = useMemo(() => getClinicTimeOptions(5), [])
 
   const [formData, setFormData] = useState({
     name: "",
@@ -96,6 +107,7 @@ export function AddPatientForm() {
     time: defaultSlot.time,
     reason: "",
     priority: "Normal",
+    emergencyOverride: false,
     enabled: true,
   })
 
@@ -158,6 +170,7 @@ export function AddPatientForm() {
       time: slot.time,
       reason: "",
       priority: "Normal",
+      emergencyOverride: false,
       enabled: true,
     })
     setShowAdvanced(false)
@@ -178,6 +191,10 @@ export function AddPatientForm() {
   const createQueuedAppointmentForPatient = async (patientId: string) => {
     if (!canBookAppointment) return { ok: true }
 
+    if (appointmentData.emergencyOverride && appointmentData.priority !== "Urgent") {
+      return { ok: false, error: "Emergency override is allowed only for urgent appointments." }
+    }
+
     const response = await api.appointments.create({
       patientId,
       doctorId: appointmentData.doctorId,
@@ -186,6 +203,7 @@ export function AddPatientForm() {
       type: "Consultation",
       reason: appointmentData.reason || undefined,
       priority: appointmentData.priority,
+      emergencyOverride: appointmentData.emergencyOverride,
     })
 
     if (response.error || !response.data) {
@@ -313,6 +331,8 @@ export function AddPatientForm() {
 
     if (mode === "queue") {
       router.push("/appointments")
+    } else {
+      router.push(`/patients/${created.id}`)
     }
   }
 
@@ -328,18 +348,7 @@ export function AddPatientForm() {
         <p className="text-muted-foreground">Minimal fields first. Optional details can be added only if needed.</p>
       </div>
 
-      {createdPatient && (
-        <Card className="border-green-200 bg-green-50">
-          <CardHeader>
-            <CardTitle className="text-green-800">Patient Created</CardTitle>
-            <CardDescription className="text-green-700">
-              {createdPatient.name} has been added successfully.
-            </CardDescription>
-          </CardHeader>
-        </Card>
-      )}
-
-      <form onSubmit={handleSubmit}>
+      <form onSubmit={handleSubmit} noValidate>
         <Card>
           <CardHeader>
             <CardTitle>Patient Information</CardTitle>
@@ -354,7 +363,7 @@ export function AddPatientForm() {
                   value={formData.name}
                   onChange={(e) => setFormData((prev) => ({ ...prev, name: e.target.value }))}
                   placeholder="Enter patient's full name"
-                  required
+                  autoComplete="name"
                 />
               </div>
               <div className="space-y-2">
@@ -365,7 +374,6 @@ export function AddPatientForm() {
                   value={formData.age}
                   onChange={(e) => setFormData((prev) => ({ ...prev, age: e.target.value }))}
                   placeholder="Enter age"
-                  required
                 />
               </div>
             </div>
@@ -411,7 +419,7 @@ export function AddPatientForm() {
                   value={formData.phone}
                   onChange={(e) => setFormData((prev) => ({ ...prev, phone: e.target.value }))}
                   placeholder="Enter phone number"
-                  required
+                  autoComplete="tel"
                 />
               </div>
               <div className="space-y-2">
@@ -422,6 +430,7 @@ export function AddPatientForm() {
                   value={formData.email}
                   onChange={(e) => setFormData((prev) => ({ ...prev, email: e.target.value }))}
                   placeholder="patient@email.com"
+                  autoComplete="email"
                 />
               </div>
             </div>
@@ -583,11 +592,29 @@ export function AddPatientForm() {
                     </div>
                     <div className="space-y-2">
                       <Label>Time *</Label>
-                      <Input
-                        type="time"
-                        value={appointmentData.time}
-                        onChange={(e) => setAppointmentData((prev) => ({ ...prev, time: e.target.value }))}
-                      />
+                      {appointmentData.emergencyOverride ? (
+                        <Input
+                          type="time"
+                          value={appointmentData.time}
+                          onChange={(e) => setAppointmentData((prev) => ({ ...prev, time: e.target.value }))}
+                        />
+                      ) : (
+                        <Select
+                          value={appointmentData.time}
+                          onValueChange={(value) => setAppointmentData((prev) => ({ ...prev, time: value }))}
+                        >
+                          <SelectTrigger>
+                            <SelectValue placeholder="Select time" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {clinicTimeOptions.map((slot) => (
+                              <SelectItem key={slot} value={slot}>
+                                {slot}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      )}
                     </div>
                     <div className="space-y-2">
                       <Label>Priority</Label>
@@ -603,6 +630,21 @@ export function AddPatientForm() {
                           <SelectItem value="Urgent">Urgent</SelectItem>
                         </SelectContent>
                       </Select>
+                    </div>
+                    <div className="space-y-2 md:col-span-2">
+                      <label className="text-xs text-muted-foreground flex items-center gap-2">
+                        <input
+                          type="checkbox"
+                          checked={appointmentData.emergencyOverride}
+                          onChange={(e) =>
+                            setAppointmentData((prev) => ({
+                              ...prev,
+                              emergencyOverride: e.target.checked,
+                            }))
+                          }
+                        />
+                        Emergency case (allow outside 09:00-18:00, urgent only)
+                      </label>
                     </div>
                     <div className="space-y-2 md:col-span-2">
                       <Label>Reason</Label>

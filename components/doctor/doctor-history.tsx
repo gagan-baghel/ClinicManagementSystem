@@ -3,11 +3,21 @@
 import { useEffect, useMemo, useState } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { ClipboardList, FileText, Loader2, UserRound } from "lucide-react"
+import { ClipboardList, FileText, Loader2, RefreshCw, UserRound } from "lucide-react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Button } from "@/components/ui/button"
 import { useToast } from "@/hooks/use-toast"
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { api } from "@/lib/api-client"
 
@@ -22,6 +32,7 @@ interface HistoryPatientEntry {
   reason: string
   date: Date
   time: string
+  hasPrescription: boolean
 }
 
 interface HistoryDetailRecord {
@@ -69,42 +80,47 @@ export function DoctorHistory({ doctorId }: DoctorHistoryProps) {
   const [detailLoadingId, setDetailLoadingId] = useState<string | null>(null)
   const [detailMap, setDetailMap] = useState<Record<string, HistoryDetailRecord>>({})
   const [activeDialog, setActiveDialog] = useState<HistoryDialogState>(null)
+  const [pendingPrescriptionCreate, setPendingPrescriptionCreate] = useState<HistoryPatientEntry | null>(null)
 
-  useEffect(() => {
-    const loadHistory = async () => {
-      setLoading(true)
-      try {
-        const response = await api.appointments.getAll({
-          doctorId,
-          limit: 400,
-        })
+  const loadHistory = async () => {
+    setLoading(true)
+    try {
+      const response = await api.appointments.getAll({
+        doctorId,
+        limit: 400,
+      })
 
-        if (response.error || !response.data) {
-          setPatients([])
-          return
-        }
+      if (response.error || !response.data) {
+        setPatients([])
+        return
+      }
 
-        const list = Array.isArray(response.data) ? response.data : []
-        const completed = list
-          .filter((apt: any) => apt.status === "Completed")
-          .map((apt: any) => ({
+      const list = Array.isArray(response.data) ? response.data : []
+      const completed = list
+        .filter((apt: any) => apt.status === "Completed")
+        .map((apt: any) => {
+          const completedDate = apt.completedAt ? new Date(apt.completedAt) : new Date(apt.date)
+          return {
             appointmentId: apt.id,
             patientId: apt.patientId,
             patientName: apt.patient?.name || "Unknown",
             reason: apt.reason || "Consultation",
-            date: new Date(apt.date),
+            date: completedDate,
             time: apt.time || "--:--",
-          }))
-          .sort((a, b) => b.date.getTime() - a.date.getTime())
+            hasPrescription: Boolean(apt.encounter?.prescription?.id),
+          }
+        })
+        .sort((a, b) => b.date.getTime() - a.date.getTime())
 
-        setPatients(completed)
-      } catch {
-        setPatients([])
-      } finally {
-        setLoading(false)
-      }
+      setPatients(completed)
+    } catch {
+      setPatients([])
+    } finally {
+      setLoading(false)
     }
+  }
 
+  useEffect(() => {
     loadHistory()
   }, [doctorId])
 
@@ -196,11 +212,7 @@ export function DoctorHistory({ doctorId }: DoctorHistoryProps) {
     if (!detail) return
 
     if (!detail.prescriptionId) {
-      toast({
-        title: "No prescription created",
-        description: "Opening the prescription page for this visit.",
-      })
-      router.push(`/prescriptions?appointmentId=${entry.appointmentId}&patientId=${entry.patientId}`)
+      setPendingPrescriptionCreate(entry)
       return
     }
 
@@ -241,7 +253,7 @@ export function DoctorHistory({ doctorId }: DoctorHistoryProps) {
             Diagnosis
           </Button>
           <Button
-            variant="outline"
+            variant={entry.hasPrescription ? "outline" : "secondary"}
             size="sm"
             onClick={() => openPrescription(entry)}
             disabled={detailLoadingId === entry.appointmentId}
@@ -251,7 +263,7 @@ export function DoctorHistory({ doctorId }: DoctorHistoryProps) {
             ) : (
               <FileText className="mr-1 h-4 w-4" />
             )}
-            Prescription
+            {entry.hasPrescription ? "Prescription" : "Create Prescription"}
           </Button>
           <Button asChild variant="ghost" size="sm">
             <Link href={`/patients/${entry.patientId}`}>
@@ -267,8 +279,16 @@ export function DoctorHistory({ doctorId }: DoctorHistoryProps) {
   return (
     <Card>
       <CardHeader className="pb-2">
-        <CardTitle className="text-base">Patient History</CardTitle>
-        <CardDescription>Completed consultations for your patients.</CardDescription>
+        <div className="flex items-center justify-between gap-2">
+          <div>
+            <CardTitle className="text-base">Patient History</CardTitle>
+            <CardDescription>Completed consultations for your patients.</CardDescription>
+          </div>
+          <Button variant="outline" size="sm" onClick={loadHistory} disabled={loading}>
+            {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
+            <span className="ml-1">Refresh</span>
+          </Button>
+        </div>
       </CardHeader>
       <CardContent>
         <Tabs defaultValue="today">
@@ -391,6 +411,35 @@ export function DoctorHistory({ doctorId }: DoctorHistoryProps) {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <AlertDialog
+        open={Boolean(pendingPrescriptionCreate)}
+        onOpenChange={(open) => !open && setPendingPrescriptionCreate(null)}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>No prescription exists</AlertDialogTitle>
+            <AlertDialogDescription>
+              {pendingPrescriptionCreate
+                ? `No prescription exists for ${pendingPrescriptionCreate.patientName} on this visit. Do you want to create one now?`
+                : "No prescription exists for this visit. Do you want to create one now?"}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                if (!pendingPrescriptionCreate) return
+                const entry = pendingPrescriptionCreate
+                setPendingPrescriptionCreate(null)
+                router.push(`/prescriptions?appointmentId=${entry.appointmentId}&patientId=${entry.patientId}`)
+              }}
+            >
+              Create Prescription
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </Card>
   )
 }

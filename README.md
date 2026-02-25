@@ -48,7 +48,7 @@ The application is built with **Next.js 14**, **TypeScript**, **Tailwind CSS**, 
 
 6. **Open the Application**
    - Open your browser and go to: [http://localhost:3000](http://localhost:3000)
-   - You'll see the login page with quick login buttons
+  - You'll see the login page with quick login buttons
 
 ### 🔑 Test Credentials
 

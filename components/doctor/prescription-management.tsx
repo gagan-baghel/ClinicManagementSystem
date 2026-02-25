@@ -338,9 +338,22 @@ export function PrescriptionManagement({ doctorId }: PrescriptionManagementProps
       })),
     }
 
-    const response = editingPrescription
+    let updatedExistingForAppointment = false
+    let response = editingPrescription
       ? await api.prescriptions.update(editingPrescription.id, payload)
       : await api.prescriptions.create(payload)
+
+    // If another tab/user already created one for this appointment, update it instead of failing.
+    if (!editingPrescription && response.status === 409 && payload.appointmentId) {
+      const existingRes = await api.prescriptions.getAll({ doctorId, appointmentId: payload.appointmentId })
+      const existingList = !existingRes.error && Array.isArray(existingRes.data) ? existingRes.data : []
+      const existingPrescription = existingList.length > 0 ? mapPrescriptionRow(existingList[0]) : null
+
+      if (existingPrescription) {
+        updatedExistingForAppointment = true
+        response = await api.prescriptions.update(existingPrescription.id, payload)
+      }
+    }
 
     if (response.error) {
       toast({
@@ -352,8 +365,8 @@ export function PrescriptionManagement({ doctorId }: PrescriptionManagementProps
     }
 
     toast({
-      title: editingPrescription ? "Prescription updated" : "Prescription created",
-      description: editingPrescription
+      title: editingPrescription || updatedExistingForAppointment ? "Prescription updated" : "Prescription created",
+      description: editingPrescription || updatedExistingForAppointment
         ? `Prescription for ${prescriptionData.patientName} was updated.`
         : `Prescription for ${prescriptionData.patientName} was saved.`,
     })

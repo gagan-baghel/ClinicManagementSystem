@@ -61,7 +61,19 @@ async function main() {
         }
     })
 
-    console.log(`Created users: ${admin.name}, ${doctor.name}, ${receptionist.name}`)
+    const doctor2 = await prisma.user.create({
+        data: {
+            name: 'Dr. Jones',
+            email: 'doctor2@mediflow.com',
+            password: doctorPassword,
+            role: 'doctor',
+            clinicId: 'clinic_1',
+            isActive: true,
+            lastLoginAt: new Date()
+        }
+    })
+
+    console.log(`Created users: ${admin.name}, ${doctor.name}, ${doctor2.name}, ${receptionist.name}`)
 
     // Create Patients
     console.log('Creating patients...')

@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Alert, AlertDescription } from "@/components/ui/alert"
-import { AlertCircle, Eye, EyeOff, RefreshCw } from "lucide-react"
+import { AlertCircle, Eye, EyeOff, Loader2, RefreshCw } from "lucide-react"
 import { useToast } from "@/hooks/use-toast"
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
 
@@ -53,6 +53,10 @@ export function CreateUserDialog({ onUserCreated }: CreateUserDialogProps) {
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault()
         setError("")
+        if (!formData.name.trim() || !formData.email.trim() || !formData.password) {
+            setError("Name, email, and password are required.")
+            return
+        }
         setLoading(true)
 
         try {
@@ -122,7 +126,7 @@ export function CreateUserDialog({ onUserCreated }: CreateUserDialogProps) {
                         Add a new doctor or receptionist to the system.
                     </DialogDescription>
                 </DialogHeader>
-                <form onSubmit={handleSubmit}>
+                <form onSubmit={handleSubmit} noValidate>
                     <div className="space-y-4 py-4">
                         {error && (
                             <Alert variant="destructive">
@@ -138,7 +142,7 @@ export function CreateUserDialog({ onUserCreated }: CreateUserDialogProps) {
                                 value={formData.name}
                                 onChange={(e) => setFormData({ ...formData, name: e.target.value })}
                                 placeholder="Dr. John Smith"
-                                required
+                                autoComplete="name"
                                 disabled={loading}
                             />
                         </div>
@@ -151,7 +155,7 @@ export function CreateUserDialog({ onUserCreated }: CreateUserDialogProps) {
                                 value={formData.email}
                                 onChange={(e) => setFormData({ ...formData, email: e.target.value })}
                                 placeholder="john.smith@clinic.com"
-                                required
+                                autoComplete="email"
                                 disabled={loading}
                             />
                         </div>
@@ -223,7 +227,7 @@ export function CreateUserDialog({ onUserCreated }: CreateUserDialogProps) {
                                     value={formData.password}
                                     onChange={(e) => setFormData({ ...formData, password: e.target.value })}
                                     placeholder="Enter strong password"
-                                    required
+                                    autoComplete="new-password"
                                     disabled={loading}
                                 />
                                 <Button
@@ -272,6 +276,7 @@ export function CreateUserDialog({ onUserCreated }: CreateUserDialogProps) {
                             Cancel
                         </Button>
                         <Button type="submit" disabled={loading}>
+                            {loading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
                             {loading ? "Creating..." : `Create ${selectedRoleLabel}`}
                         </Button>
                     </DialogFooter>

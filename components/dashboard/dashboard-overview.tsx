@@ -443,7 +443,7 @@ export function DashboardOverview({ user }: DashboardOverviewProps) {
                       )
                     }
                   >
-                    Start Case
+                    Start Consultation
                   </Button>
                 </CardContent>
               </Card>

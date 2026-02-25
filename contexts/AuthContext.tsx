@@ -23,10 +23,25 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     useEffect(() => {
         // Check for active session on load
         const checkSession = async () => {
+            const attempt = async () => {
+                const controller = new AbortController();
+                const timeout = setTimeout(() => controller.abort(), 8000);
+                try {
+                    const res = await fetch("/api/auth/me", { credentials: "include", signal: controller.signal });
+                    if (!res.ok) return null;
+                    return await res.json();
+                } finally {
+                    clearTimeout(timeout);
+                }
+            };
             try {
-                const res = await fetch("/api/auth/me", { credentials: "include" });
-                if (res.ok) {
-                    const userData = await res.json();
+                let userData = await attempt();
+                if (!userData) {
+                    await new Promise((resolve) => setTimeout(resolve, 400));
+                    userData = await attempt();
+                }
+
+                if (userData) {
                     setUser(userData);
                 } else {
                     setUser(null);
@@ -43,22 +58,36 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     const loginWithCredentials = async (email: string, password: string) => {
         try {
+            const controller = new AbortController();
+            const timeout = setTimeout(() => controller.abort(), 15000);
             const res = await fetch("/api/auth/login", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ email, password }),
                 credentials: "include",
+                signal: controller.signal,
             });
+            clearTimeout(timeout);
 
             if (res.ok) {
                 const data = await res.json();
                 setUser(data.user);
                 router.push("/dashboard");
             } else {
-                const error = await res.json();
+                const contentType = res.headers.get("content-type") || "";
+                const error = contentType.includes("application/json") ? await res.json() : {};
+                if (res.status === 429) {
+                    throw new Error(error.error || "Too many attempts. Please wait and try again.");
+                }
+                if (res.status === 401) {
+                    throw new Error(error.error || "Invalid email or password.");
+                }
                 throw new Error(error.error || "Login failed");
             }
         } catch (error) {
+            if ((error as any)?.name === "AbortError") {
+                throw new Error("Login request timed out. Please try again.");
+            }
             console.error("Login error:", error);
             throw error;
         }

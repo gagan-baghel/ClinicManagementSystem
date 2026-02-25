@@ -59,7 +59,7 @@ export async function PATCH(
     try {
         const { id } = await params;
         const body = await request.json();
-        const { status, date, time, reason, allowNoPrescription, cancellationReason } = body;
+        const { status, date, time, reason, allowNoPrescription, cancellationReason, emergencyOverride } = body;
 
         const existing = await appointmentService.getById(id);
         if (!existing) {
@@ -129,7 +129,9 @@ export async function PATCH(
             return NextResponse.json(updated);
         }
 
-        const updated = await appointmentService.update(id, updateData);
+        const updated = await appointmentService.update(id, updateData, {
+            allowOutsideWorkingHours: Boolean(emergencyOverride),
+        });
         publishAppointmentRealtimeEvent("updated", updated.id);
         return NextResponse.json(updated);
     } catch (error: any) {
@@ -140,6 +142,7 @@ export async function PATCH(
                 error.message.includes("working hours") ||
                 error.message.includes("time format") ||
                 error.message.includes("in the past") ||
+                error.message.includes("Emergency override") ||
                 error.message.includes("unavailable") ||
                 error.message.includes("Invalid appointment status") ||
                 error.message.includes("Invalid status transition") ||
