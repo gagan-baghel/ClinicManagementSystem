@@ -115,6 +115,23 @@ async function recordStatusTransition(
     });
 }
 
+async function recordStatusTransitionSafe(
+    data: {
+        appointmentId: string;
+        fromStatus: AppointmentStatus;
+        toStatus: AppointmentStatus;
+        reason?: string;
+        actor?: StatusActor;
+    }
+) {
+    try {
+        await recordStatusTransition(db, data);
+    } catch (error) {
+        // Status transition audit should never block the user flow.
+        console.error("Failed to record appointment status transition:", error);
+    }
+}
+
 async function assertDoctorAssignable(doctorId: string) {
     const doctor = await db.user.findUnique({
         where: { id: doctorId },
@@ -213,7 +230,18 @@ export const appointmentService = {
         return await db.appointment.findMany({
             where: filter,
             include: {
-                patient: true,
+                patient: {
+                    select: {
+                        id: true,
+                        name: true,
+                        phone: true,
+                        age: true,
+                        gender: true,
+                        bloodGroup: true,
+                        status: true,
+                        lastVisit: true,
+                    },
+                },
                 doctor: {
                     select: {
                         id: true,
@@ -448,81 +476,77 @@ export const appointmentService = {
         options?: { allowNoPrescription?: boolean; transitionReason?: string },
         actor?: StatusActor
     ): Promise<Appointment> => {
-        const existing = await db.appointment.findUnique({
-            where: { id },
-            include: {
-                encounter: {
-                    include: {
-                        prescription: true,
-                    },
-                },
-            },
-        });
-
-        if (!existing) {
-            throw new Error("Appointment not found");
-        }
-
         if (!isAppointmentStatus(status)) {
             throw new Error("Invalid appointment status");
         }
 
-        if (!isAppointmentStatus(existing.status)) {
-            throw new Error("Appointment has invalid current status");
-        }
-
         const nextStatus = status as AppointmentStatus;
-        const currentStatus = existing.status as AppointmentStatus;
+        const now = new Date();
+        let transitionFromStatus: AppointmentStatus | null = null;
+        let draftBillPayload: { patientId: string; encounterId: string; appointmentType: string } | null = null;
 
-        if (expectedCurrentStatus && existing.status !== expectedCurrentStatus) {
-            throw new Error(`Status changed by another user. Current status is ${existing.status}. Please refresh.`);
-        }
-
-        if (nextStatus !== currentStatus && !canTransitionAppointmentStatus(currentStatus, nextStatus)) {
-            throw new Error(`Invalid status transition from ${currentStatus} to ${nextStatus}`);
-        }
-
-        if (actor) {
-            if (actor.role === "doctor" && existing.doctorId !== actor.id) {
-                throw new Error("Doctor can only update appointments assigned to them.");
-            }
-
-            if (nextStatus !== currentStatus && !canRoleTransitionAppointmentStatus(actor.role, currentStatus, nextStatus)) {
-                throw new Error(`${actor.role} role cannot move appointment from ${currentStatus} to ${nextStatus}`);
-            }
-        }
-
-        if (nextStatus === "InProgress") {
-            if (!actor || (actor.role !== "doctor" && actor.role !== "admin")) {
-                throw new Error("Only doctor or admin can start consultation.");
-            }
-            if (actor.role === "doctor" && existing.doctorId !== actor.id) {
-                throw new Error("Doctor can only start consultation for assigned patients.");
-            }
-        }
-
-        if (nextStatus === "Completed") {
-            if (!existing.encounter) {
-                throw new Error("Start consultation first before marking diagnosis complete.");
-            }
-            if (!existing.encounter?.prescription && !options?.allowNoPrescription) {
-                throw new Error("Cannot mark diagnosis complete before saving prescription.");
-            }
-        }
-
-        if (nextStatus === currentStatus) {
-            return await db.appointment.findUniqueOrThrow({
+        const updated = await db.$transaction(async (tx) => {
+            const existing = await tx.appointment.findUnique({
                 where: { id },
                 include: {
-                    patient: true,
+                    encounter: {
+                        include: {
+                            prescription: true,
+                        },
+                    },
                 },
             });
-        }
 
-        const now = new Date();
+            if (!existing) {
+                throw new Error("Appointment not found");
+            }
 
-        return await db.$transaction(async (tx) => {
+            if (!isAppointmentStatus(existing.status)) {
+                throw new Error("Appointment has invalid current status");
+            }
+
+            const currentStatus = existing.status as AppointmentStatus;
+
+            if (expectedCurrentStatus && existing.status !== expectedCurrentStatus) {
+                // Idempotent success path for duplicate/retried requests.
+                if (existing.status === nextStatus) {
+                    return await tx.appointment.findUniqueOrThrow({
+                        where: { id },
+                        include: { patient: true },
+                    });
+                }
+                throw new Error(`Status changed by another user. Current status is ${existing.status}. Please refresh.`);
+            }
+
+            if (nextStatus === currentStatus) {
+                return await tx.appointment.findUniqueOrThrow({
+                    where: { id },
+                    include: { patient: true },
+                });
+            }
+
+            if (!canTransitionAppointmentStatus(currentStatus, nextStatus)) {
+                throw new Error(`Invalid status transition from ${currentStatus} to ${nextStatus}`);
+            }
+
+            if (actor) {
+                if (actor.role === "doctor" && existing.doctorId !== actor.id) {
+                    throw new Error("Doctor can only update appointments assigned to them.");
+                }
+
+                if (!canRoleTransitionAppointmentStatus(actor.role, currentStatus, nextStatus)) {
+                    throw new Error(`${actor.role} role cannot move appointment from ${currentStatus} to ${nextStatus}`);
+                }
+            }
+
             if (nextStatus === "InProgress") {
+                if (!actor || (actor.role !== "doctor" && actor.role !== "admin")) {
+                    throw new Error("Only doctor or admin can start consultation.");
+                }
+                if (actor.role === "doctor" && existing.doctorId !== actor.id) {
+                    throw new Error("Doctor can only start consultation for assigned patients.");
+                }
+
                 const alreadyInProgress = await tx.appointment.findFirst({
                     where: {
                         doctorId: existing.doctorId,
@@ -550,7 +574,16 @@ export const appointmentService = {
                 }
             }
 
-            if (nextStatus === "Completed" && existing.encounter) {
+            let candidateDraftBillPayload: { patientId: string; encounterId: string; appointmentType: string } | null = null;
+
+            if (nextStatus === "Completed") {
+                if (!existing.encounter) {
+                    throw new Error("Start consultation first before marking diagnosis complete.");
+                }
+                if (!existing.encounter?.prescription && !options?.allowNoPrescription) {
+                    throw new Error("Cannot mark diagnosis complete before saving prescription.");
+                }
+
                 await tx.encounter.update({
                     where: { id: existing.encounter.id },
                     data: {
@@ -560,6 +593,12 @@ export const appointmentService = {
                             : {}),
                     },
                 });
+
+                candidateDraftBillPayload = {
+                    patientId: existing.patientId,
+                    encounterId: existing.encounter.id,
+                    appointmentType: existing.type || "Consultation",
+                };
             }
 
             const updateData: Prisma.AppointmentUpdateInput = {
@@ -596,32 +635,60 @@ export const appointmentService = {
                 }
             }
 
-            const updated = await tx.appointment.update({
-                where: { id },
-                data: updateData,
-                include: {
-                    patient: true,
+            const updateResult = await tx.appointment.updateMany({
+                where: {
+                    id,
+                    status: currentStatus,
                 },
+                data: updateData,
             });
 
-            if (nextStatus === "Completed" && existing.encounter) {
-                await ensureDraftBillForCompletedEncounter(tx, {
-                    patientId: existing.patientId,
-                    encounterId: existing.encounter.id,
-                    appointmentType: existing.type || "Consultation",
+            if (updateResult.count === 0) {
+                const latest = await tx.appointment.findUnique({
+                    where: { id },
+                    include: { patient: true },
                 });
+                if (!latest) {
+                    throw new Error("Appointment not found");
+                }
+                if (latest.status === nextStatus) {
+                    return latest;
+                }
+                throw new Error(`Status changed by another user. Current status is ${latest.status}. Please refresh.`);
             }
 
-            await recordStatusTransition(tx, {
+            transitionFromStatus = currentStatus;
+            draftBillPayload = candidateDraftBillPayload;
+
+            return await tx.appointment.findUniqueOrThrow({
+                where: { id },
+                include: { patient: true },
+            });
+        }, {
+            maxWait: 5000,
+            timeout: 15000,
+        });
+
+        if (draftBillPayload) {
+            try {
+                await ensureDraftBillForCompletedEncounter(db, draftBillPayload);
+            } catch (error) {
+                // Do not fail status transitions because of downstream bill draft generation.
+                console.error("Failed to create draft bill after completion:", error);
+            }
+        }
+
+        if (transitionFromStatus) {
+            await recordStatusTransitionSafe({
                 appointmentId: id,
-                fromStatus: currentStatus,
+                fromStatus: transitionFromStatus,
                 toStatus: nextStatus,
                 reason: options?.transitionReason,
                 actor,
             });
+        }
 
-            return updated;
-        });
+        return updated;
     },
 
     cancel: async (id: string, reason: string, actor?: StatusActor): Promise<Appointment> => {

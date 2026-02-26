@@ -57,13 +57,13 @@
     --secondary: 228 22% 22%;
     --secondary-foreground: 220 40% 96%;
     --muted: 228 22% 22%;
-    --muted-foreground: 220 18% 70%;
+    --muted-foreground: 220 20% 78%;
     --accent: 228 22% 26%;
     --accent-foreground: 220 40% 96%;
     --destructive: 0 66% 53%;
     --destructive-foreground: 0 0% 100%;
-    --border: 228 21% 30%;
-    --input: 228 21% 30%;
+    --border: 228 22% 36%;
+    --input: 228 22% 36%;
     --ring: 214 100% 78%;
     --sidebar-background: 228 27% 12%;
     --sidebar-foreground: 220 40% 96%;

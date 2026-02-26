@@ -13,7 +13,7 @@ import { Plus, Search, Receipt, Loader2, Trash2 } from "lucide-react"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
 import { useToast } from "@/hooks/use-toast"
 import { api } from "@/lib/api-client"
-import { formatCurrency } from "@/lib/utils"
+import { formatCurrency, formatDateForDisplay, formatStatusLabel } from "@/lib/utils"
 import { useAuth } from "@/contexts/AuthContext"
 
 interface BillItemInput {
@@ -347,7 +347,7 @@ export function BillingManagement() {
                   <div className="rounded border p-2 text-xs text-muted-foreground">
                     <div><span className="font-medium">Insurance:</span> {selectedPatient.insuranceInfo.provider}</div>
                     <div><span className="font-medium">Policy:</span> {selectedPatient.insuranceInfo.policyNumber || "-"}</div>
-                    <div><span className="font-medium">Valid Until:</span> {selectedPatient.insuranceInfo.validUntil ? new Date(selectedPatient.insuranceInfo.validUntil).toLocaleDateString() : "-"}</div>
+                    <div><span className="font-medium">Valid Until:</span> {selectedPatient.insuranceInfo.validUntil ? formatDateForDisplay(selectedPatient.insuranceInfo.validUntil) : "-"}</div>
                   </div>
                 )}
               </div>
@@ -623,25 +623,31 @@ export function BillingManagement() {
                 <TableBody>
                   {visibleBills.map((bill) => (
                     <TableRow key={bill.id}>
-                      <TableCell>{new Date(bill.date).toLocaleDateString("en-IN")}</TableCell>
+                      <TableCell>{formatDateForDisplay(bill.date)}</TableCell>
                       <TableCell className="font-medium">{bill.patientName}</TableCell>
                       <TableCell>{formatCurrency(bill.subtotal)}</TableCell>
                       <TableCell>{formatCurrency(bill.totalAmount)}</TableCell>
                       <TableCell>{formatCurrency(bill.paidAmount)}</TableCell>
                       <TableCell>{formatCurrency(bill.balanceAmount)}</TableCell>
                       <TableCell>
-                        <Badge variant={bill.status === "Paid" ? "default" : "secondary"}>{bill.status}</Badge>
+                        <Badge variant={bill.status === "Paid" ? "default" : "secondary"}>{formatStatusLabel(bill.status)}</Badge>
                       </TableCell>
                       <TableCell>{bill.paymentMethod}</TableCell>
                       <TableCell>
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          disabled={isReadOnly || isBillSettled(bill)}
-                          onClick={() => openPaymentDialog(bill)}
-                        >
-                          Collect Payment
-                        </Button>
+                        {isBillSettled(bill) ? (
+                          <Button size="sm" variant="outline" disabled>
+                            View Receipt
+                          </Button>
+                        ) : (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={isReadOnly}
+                            onClick={() => openPaymentDialog(bill)}
+                          >
+                            Collect Payment
+                          </Button>
+                        )}
                       </TableCell>
                     </TableRow>
                   ))}

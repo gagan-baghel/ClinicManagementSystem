@@ -54,6 +54,9 @@ model Patient {
   prescriptions Prescription[]
   bills         Bill[]
 
+  @@index([status, updatedAt])
+  @@index([name])
+  @@index([phone])
   @@map("patients")
 }
 
@@ -89,6 +92,10 @@ model Appointment {
   updatedAt          DateTime  @updatedAt
   transitions        AppointmentStatusTransition[]
 
+  @@index([doctorId, date, status])
+  @@index([date, status])
+  @@index([patientId, date])
+  @@index([updatedAt])
   @@map("appointments")
 }
 
@@ -104,6 +111,7 @@ model AppointmentStatusTransition {
   actorRole     String?
   createdAt     DateTime    @default(now())
 
+  @@index([appointmentId, createdAt])
   @@map("appointment_status_transitions")
 }
 
@@ -208,6 +216,9 @@ model Bill {
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 
+  @@index([patientId, date])
+  @@index([date, paymentStatus])
+  @@index([encounterId])
   @@map("bills")
 }
 

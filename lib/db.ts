@@ -21,17 +21,22 @@ function withMongoTimeoutOptions(url: string): string {
 
 const prismaClientSingleton = () => {
     const dbUrl = process.env.DATABASE_URL
-    return new PrismaClient(
-        dbUrl
-            ? {
-                datasources: {
-                    db: {
-                        url: withMongoTimeoutOptions(dbUrl),
-                    },
-                },
-            }
-            : undefined
-    )
+    const options: any = {
+        transactionOptions: {
+            maxWait: 5000,
+            timeout: 15000,
+        },
+    }
+
+    if (dbUrl) {
+        options.datasources = {
+            db: {
+                url: withMongoTimeoutOptions(dbUrl),
+            },
+        }
+    }
+
+    return new PrismaClient(options)
 }
 
 type PrismaClientSingleton = ReturnType<typeof prismaClientSingleton>

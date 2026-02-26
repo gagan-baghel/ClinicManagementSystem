@@ -21,6 +21,7 @@ import {
 import { CreatePrescriptionPage } from "./create-prescription-page"
 import { api } from "@/lib/api-client"
 import { useToast } from "@/hooks/use-toast"
+import { formatDateForDisplay, formatReasonLabel, formatStatusLabel } from "@/lib/utils"
 
 interface Medicine {
   id: string
@@ -272,7 +273,7 @@ export function PrescriptionManagement({ doctorId }: PrescriptionManagementProps
         const id = p.appointmentId as string
         if (seen.has(id)) return null
         seen.add(id)
-        const dateLabel = p.appointmentDate ? new Date(p.appointmentDate).toLocaleDateString() : "-"
+        const dateLabel = p.appointmentDate ? formatDateForDisplay(p.appointmentDate) : "-"
         const timeLabel = p.appointmentTime || "--:--"
         return {
           id,
@@ -415,7 +416,7 @@ export function PrescriptionManagement({ doctorId }: PrescriptionManagementProps
           <p class="muted">Prescription</p>
           <div class="section">
             <p><strong>Patient:</strong> ${escapeHtml(prescription.patientName)} (${prescription.patientAge} yrs)</p>
-            <p><strong>Date:</strong> ${new Date(prescription.date).toLocaleDateString()}</p>
+            <p><strong>Date:</strong> ${formatDateForDisplay(prescription.date)}</p>
             ${prescription.patientContact ? `<p><strong>Contact:</strong> ${escapeHtml(prescription.patientContact)}</p>` : ""}
           </div>
           <div class="section">
@@ -436,7 +437,7 @@ export function PrescriptionManagement({ doctorId }: PrescriptionManagementProps
           }
           ${
             prescription.followUpDate
-              ? `<div class="section"><p><strong>Follow-up:</strong> ${new Date(prescription.followUpDate).toLocaleDateString()}</p></div>`
+              ? `<div class="section"><p><strong>Follow-up:</strong> ${formatDateForDisplay(prescription.followUpDate)}</p></div>`
               : ""
           }
           ${
@@ -469,7 +470,7 @@ export function PrescriptionManagement({ doctorId }: PrescriptionManagementProps
       <DialogHeader>
         <DialogTitle>Prescription Details - {prescription.patientName}</DialogTitle>
         <DialogDescription>
-          {new Date(prescription.date).toLocaleDateString()} • {prescription.patientAge} years
+          {formatDateForDisplay(prescription.date)} • {prescription.patientAge} years
         </DialogDescription>
       </DialogHeader>
 
@@ -490,20 +491,20 @@ export function PrescriptionManagement({ doctorId }: PrescriptionManagementProps
               {prescription.appointmentId && (
                 <div>
                   <span className="font-medium">Appointment:</span>{" "}
-                  {prescription.appointmentDate ? new Date(prescription.appointmentDate).toLocaleDateString() : "Unknown date"}
+                  {prescription.appointmentDate ? formatDateForDisplay(prescription.appointmentDate) : "Unknown date"}
                   {prescription.appointmentTime ? ` • ${prescription.appointmentTime}` : ""}
                 </div>
               )}
               {prescription.appointmentReason && (
-                <div><span className="font-medium">Visit Reason:</span> {prescription.appointmentReason}</div>
+                <div><span className="font-medium">Visit Reason:</span> {formatReasonLabel(prescription.appointmentReason)}</div>
               )}
               {prescription.appointmentStatus && (
-                <div><span className="font-medium">Appointment Status:</span> {prescription.appointmentStatus}</div>
+                <div><span className="font-medium">Appointment Status:</span> {formatStatusLabel(prescription.appointmentStatus)}</div>
               )}
               {prescription.symptoms && <div><span className="font-medium">Symptoms:</span> {prescription.symptoms}</div>}
               <div><span className="font-medium">Diagnosis:</span> {prescription.diagnosis}</div>
               {prescription.followUpDate && (
-                <div><span className="font-medium">Follow-up:</span> {new Date(prescription.followUpDate).toLocaleDateString()}</div>
+                <div><span className="font-medium">Follow-up:</span> {formatDateForDisplay(prescription.followUpDate)}</div>
               )}
             </div>
           </div>
@@ -624,7 +625,7 @@ export function PrescriptionManagement({ doctorId }: PrescriptionManagementProps
               <TableBody>
                 {filteredPrescriptions.map((prescription) => (
                   <TableRow key={prescription.id}>
-                    <TableCell>{new Date(prescription.date).toLocaleDateString()}</TableCell>
+                    <TableCell>{formatDateForDisplay(prescription.date)}</TableCell>
                     <TableCell>
                       <div>
                         <div className="font-medium">{prescription.patientName}</div>
@@ -636,7 +637,7 @@ export function PrescriptionManagement({ doctorId }: PrescriptionManagementProps
                         <div>
                           <div className="font-medium">{prescription.appointmentTime || "--:--"}</div>
                           <div className="text-xs text-muted-foreground">
-                            {prescription.appointmentDate ? new Date(prescription.appointmentDate).toLocaleDateString() : "Unknown date"}
+                            {prescription.appointmentDate ? formatDateForDisplay(prescription.appointmentDate) : "Unknown date"}
                           </div>
                         </div>
                       ) : (
@@ -645,7 +646,7 @@ export function PrescriptionManagement({ doctorId }: PrescriptionManagementProps
                     </TableCell>
                     <TableCell className="max-w-xs truncate">{prescription.diagnosis}</TableCell>
                     <TableCell><Badge variant="outline">{prescription.medicines.length} medicines</Badge></TableCell>
-                    <TableCell>{prescription.followUpDate ? new Date(prescription.followUpDate).toLocaleDateString() : "None"}</TableCell>
+                    <TableCell>{prescription.followUpDate ? formatDateForDisplay(prescription.followUpDate) : "None"}</TableCell>
                     <TableCell>
                       <div className="flex gap-1">
                         <Button variant="ghost" size="sm" onClick={() => startEditingPrescription(prescription)}>

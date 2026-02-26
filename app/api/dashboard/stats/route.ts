@@ -2,8 +2,42 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireAuth } from "@/lib/rbac";
 import { billingService } from "@/services/billing-service";
 import { patientService } from "@/services/patient-service";
-import { appointmentService } from "@/services/appointment-service";
 import db from "@/lib/db";
+
+type DashboardStatsPayload = {
+    totalRevenue: number;
+    totalPatients: number;
+    pendingBills: number;
+    todayAppointments: number;
+    queueSize: number;
+    nextPatient: {
+        patientId: string;
+        appointmentId: string;
+        name: string;
+        time: string;
+        status: string;
+    } | null;
+    recentActivity: Array<{
+        type: string;
+        id: string;
+        description: string;
+        status: string;
+        amount?: number;
+        date: Date;
+    }>;
+    todayAppointmentList: Array<{
+        id: string;
+        patientName: string;
+        doctorName: string;
+        time: string;
+        reason: string;
+        status: string;
+        checkInTime?: Date | null;
+    }>;
+};
+
+const DASHBOARD_CACHE_TTL_MS = 5000;
+const dashboardCache = new Map<string, { expiresAt: number; payload: DashboardStatsPayload }>();
 
 export async function GET(request: NextRequest) {
     // Dashboard is accessible to all authenticated users
@@ -14,6 +48,12 @@ export async function GET(request: NextRequest) {
 
     try {
         const userRole = authResult.user.role;
+        const clinicId = authResult.user.clinicId || "clinic_1";
+        const cacheKey = `${clinicId}:${authResult.user.id}:${userRole}`;
+        const cached = dashboardCache.get(cacheKey);
+        if (cached && cached.expiresAt > Date.now()) {
+            return NextResponse.json(cached.payload);
+        }
 
         // Get today's date range
         const today = new Date();
@@ -37,6 +77,7 @@ export async function GET(request: NextRequest) {
                         gte: today,
                         lt: tomorrow,
                     },
+                    ...(userRole === "doctor" ? { doctorId: authResult.user.id } : {}),
                 },
             }),
         ]);
@@ -73,7 +114,12 @@ export async function GET(request: NextRequest) {
                     },
                 },
                 include: {
-                    patient: true,
+                    patient: {
+                        select: {
+                            id: true,
+                            name: true,
+                        },
+                    },
                 },
                 orderBy: [{ checkInTime: "asc" }, { date: "asc" }],
                 take: 20,
@@ -107,19 +153,65 @@ export async function GET(request: NextRequest) {
             }
         }
 
+        const todayAppointmentRows = await db.appointment.findMany({
+            where: {
+                date: {
+                    gte: today,
+                    lt: tomorrow,
+                },
+                ...(userRole === "doctor" ? { doctorId: authResult.user.id } : {}),
+            },
+            select: {
+                id: true,
+                time: true,
+                reason: true,
+                type: true,
+                status: true,
+                checkInTime: true,
+                patient: {
+                    select: {
+                        name: true,
+                    },
+                },
+                doctor: {
+                    select: {
+                        name: true,
+                    },
+                },
+            },
+            orderBy: [{ date: "asc" }, { time: "asc" }],
+            take: 40,
+        });
+
         // Get recent activity (last 5 appointments or bills)
         const recentAppointments = await db.appointment.findMany({
             where: userRole === 'doctor' ? { doctorId: authResult.user.id } : undefined,
-            include: {
-                patient: true,
+            select: {
+                id: true,
+                type: true,
+                status: true,
+                updatedAt: true,
+                patient: {
+                    select: {
+                        name: true,
+                    },
+                },
             },
             orderBy: { updatedAt: "desc" },
             take: 5,
         });
 
         const recentBills = await db.bill.findMany({
-            include: {
-                patient: true,
+            select: {
+                id: true,
+                status: true,
+                totalAmount: true,
+                date: true,
+                patient: {
+                    select: {
+                        name: true,
+                    },
+                },
             },
             orderBy: { date: "desc" },
             take: 5,
@@ -154,7 +246,21 @@ export async function GET(request: NextRequest) {
             queueSize,
             nextPatient,
             recentActivity,
+            todayAppointmentList: todayAppointmentRows.map((apt) => ({
+                id: apt.id,
+                patientName: apt.patient?.name || "Unknown",
+                doctorName: apt.doctor?.name || "Doctor",
+                time: apt.time || "--:--",
+                reason: apt.reason || apt.type || "Consultation",
+                status: apt.status,
+                checkInTime: apt.checkInTime || null,
+            })),
         };
+
+        dashboardCache.set(cacheKey, {
+            expiresAt: Date.now() + DASHBOARD_CACHE_TTL_MS,
+            payload: stats,
+        });
 
         return NextResponse.json(stats);
     } catch (error) {

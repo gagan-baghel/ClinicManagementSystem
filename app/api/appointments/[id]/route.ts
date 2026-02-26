@@ -136,7 +136,19 @@ export async function PATCH(
         return NextResponse.json(updated);
     } catch (error: any) {
         console.error("Update appointment error:", error);
+        if (error?.code === "P2028") {
+            return NextResponse.json(
+                { error: "System is busy processing appointment updates. Please retry." },
+                { status: 503 }
+            );
+        }
         if (typeof error?.message === "string") {
+            if (error.message.includes("Status changed by another user")) {
+                return NextResponse.json(
+                    { error: error.message },
+                    { status: 409 }
+                );
+            }
             if (
                 error.message.includes("time slot") ||
                 error.message.includes("working hours") ||

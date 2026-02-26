@@ -10,6 +10,7 @@ import { ArrowLeft, ClipboardList, Loader2, Pill } from "lucide-react"
 import { api } from "@/lib/api-client"
 import { useToast } from "@/hooks/use-toast"
 import { useAuth } from "@/contexts/AuthContext"
+import { formatDateForDisplay, formatStatusLabel } from "@/lib/utils"
 
 interface PatientDetailsViewProps {
   patientId: string
@@ -95,15 +96,15 @@ export function PatientDetailsView({ patientId }: PatientDetailsViewProps) {
                     <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
                       <div className="space-y-1">
                         <p className="text-base font-semibold">
-                          Visit: {new Date(enc.encounterDate || enc.updatedAt).toLocaleDateString()}
+                          Visit: {formatDateForDisplay(enc.encounterDate || enc.updatedAt)}
                         </p>
                         <p className="text-sm text-muted-foreground">Doctor: {enc.doctor?.name || "-"}</p>
                         <p className="text-sm text-muted-foreground">
-                          Prescription: {enc.prescription ? `${enc.prescription.items?.length || 0} medicines` : "Not created"}
+                          Prescription: {enc.prescription ? `${enc.prescription.items?.length || 0} medicines` : "Not prescribed"}
                         </p>
                       </div>
                       <div className="flex items-center gap-2">
-                        <Badge variant={enc.status === "Completed" ? "default" : "secondary"}>{enc.status || "-"}</Badge>
+                        <Badge variant={enc.status === "Completed" ? "default" : "secondary"}>{formatStatusLabel(enc.status || "-")}</Badge>
                         <Button size="sm" onClick={() => setSelectedVisit(enc)}>
                           View Details
                         </Button>
@@ -129,7 +130,7 @@ export function PatientDetailsView({ patientId }: PatientDetailsViewProps) {
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 text-sm">
               <div><span className="font-medium">Blood Group:</span> {patient.bloodGroup || "Not specified"}</div>
               <div><span className="font-medium">Status:</span> <Badge variant={patient.status === "Active" ? "default" : "secondary"}>{patient.status}</Badge></div>
-              <div><span className="font-medium">Last Visit:</span> {patient.lastVisit ? new Date(patient.lastVisit).toLocaleDateString() : "-"}</div>
+              <div><span className="font-medium">Last Visit:</span> {patient.lastVisit ? formatDateForDisplay(patient.lastVisit) : "-"}</div>
               <div><span className="font-medium">Address:</span> {patient.address || "-"}</div>
             </div>
 
@@ -139,7 +140,7 @@ export function PatientDetailsView({ patientId }: PatientDetailsViewProps) {
                 <div className="space-y-1 text-muted-foreground">
                   <div><span className="font-medium text-foreground">Provider:</span> {patient.insuranceInfo.provider}</div>
                   <div><span className="font-medium text-foreground">Policy Number:</span> {patient.insuranceInfo.policyNumber || "-"}</div>
-                  <div><span className="font-medium text-foreground">Valid Until:</span> {patient.insuranceInfo.validUntil ? new Date(patient.insuranceInfo.validUntil).toLocaleDateString() : "-"}</div>
+                  <div><span className="font-medium text-foreground">Valid Until:</span> {patient.insuranceInfo.validUntil ? formatDateForDisplay(patient.insuranceInfo.validUntil) : "-"}</div>
                 </div>
               ) : (
                 <div className="text-muted-foreground">No insurance details on file.</div>
@@ -166,7 +167,7 @@ export function PatientDetailsView({ patientId }: PatientDetailsViewProps) {
         <DialogContent className="max-w-3xl">
           <DialogHeader>
             <DialogTitle>
-              Visit Details - {selectedVisit ? new Date(selectedVisit.encounterDate || selectedVisit.updatedAt).toLocaleDateString() : ""}
+              Visit Details - {selectedVisit ? formatDateForDisplay(selectedVisit.encounterDate || selectedVisit.updatedAt) : ""}
             </DialogTitle>
             <DialogDescription>
               {patient?.name} • {selectedVisit?.doctor?.name || "Doctor not assigned"}
@@ -199,7 +200,7 @@ export function PatientDetailsView({ patientId }: PatientDetailsViewProps) {
                   </div>
                   <div>
                     <p className="font-medium">Visit Status</p>
-                    <p className="text-muted-foreground">{selectedVisit.status || "-"}</p>
+                    <p className="text-muted-foreground">{formatStatusLabel(selectedVisit.status || "-")}</p>
                   </div>
                   <div>
                     <p className="font-medium">Notes</p>
@@ -219,14 +220,14 @@ export function PatientDetailsView({ patientId }: PatientDetailsViewProps) {
                       <div>
                         <p className="font-medium">Created On</p>
                         <p className="text-muted-foreground">
-                          {selectedVisit.prescription.date ? new Date(selectedVisit.prescription.date).toLocaleDateString() : "-"}
+                          {selectedVisit.prescription.date ? formatDateForDisplay(selectedVisit.prescription.date) : "-"}
                         </p>
                       </div>
                       <div>
                         <p className="font-medium">Follow Up</p>
                         <p className="text-muted-foreground">
                           {selectedVisit.prescription.followUpDate
-                            ? new Date(selectedVisit.prescription.followUpDate).toLocaleDateString()
+                            ? formatDateForDisplay(selectedVisit.prescription.followUpDate)
                             : "-"}
                         </p>
                       </div>

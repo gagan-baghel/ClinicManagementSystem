@@ -13,6 +13,7 @@ import { Plus, Trash2, AlertTriangle, Save, FileText, Search } from "lucide-reac
 import { useToast } from "@/hooks/use-toast"
 import { MedicineSearch } from "@/components/ui/medicine-search"
 import { api } from "@/lib/api-client"
+import { formatDateForDisplay } from "@/lib/utils"
 
 interface Medicine {
   id: string
@@ -549,7 +550,7 @@ export function CreatePrescriptionPage({
                     <p className="text-sm">
                       <span className="font-medium">Last Visit:</span>{" "}
                       {patientHistory?.lastVisit
-                        ? new Date(patientHistory.lastVisit).toLocaleDateString()
+                        ? formatDateForDisplay(patientHistory.lastVisit)
                         : "No previous visit"}
                     </p>
                     {patientHistory?.recentDiagnoses?.length ? (
@@ -558,7 +559,7 @@ export function CreatePrescriptionPage({
                           <div key={entry.id} className="rounded border bg-background p-2 text-sm">
                             <div className="font-medium">{entry.diagnosis}</div>
                             <div className="text-xs text-muted-foreground">
-                              {new Date(entry.date).toLocaleDateString()}
+                              {formatDateForDisplay(entry.date)}
                               {entry.doctorName ? ` • ${entry.doctorName}` : ""}
                             </div>
                           </div>
@@ -814,7 +815,7 @@ export function CreatePrescriptionPage({
                     </div>
                     {followUpDate && (
                       <div>
-                        <span className="font-medium">Follow-up:</span> {new Date(followUpDate).toLocaleDateString()}
+                        <span className="font-medium">Follow-up:</span> {formatDateForDisplay(followUpDate)}
                       </div>
                     )}
                   </div>

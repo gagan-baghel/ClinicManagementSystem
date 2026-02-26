@@ -260,12 +260,24 @@ export async function PATCH(request: NextRequest) {
     } catch (error: any) {
         console.error("Update appointment error:", error);
 
+        if (error?.code === "P2028") {
+            return NextResponse.json(
+                { error: "System is busy processing appointment updates. Please retry." },
+                { status: 503 }
+            );
+        }
+
         if (typeof error?.message === "string") {
+            if (error.message.includes("Status changed by another user")) {
+                return NextResponse.json(
+                    { error: error.message },
+                    { status: 409 }
+                );
+            }
             if (
                 error.message.includes("already has a patient in progress") ||
                 error.message.includes("before saving prescription") ||
                 error.message.includes("Appointment not found") ||
-                error.message.includes("Status changed by another user") ||
                 error.message.includes("Invalid appointment status") ||
                 error.message.includes("Invalid status transition") ||
                 error.message.includes("cannot move appointment") ||

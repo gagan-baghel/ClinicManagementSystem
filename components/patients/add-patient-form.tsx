@@ -352,7 +352,7 @@ export function AddPatientForm() {
         <Card>
           <CardHeader>
             <CardTitle>Patient Information</CardTitle>
-            <CardDescription>Stored in real database records</CardDescription>
+            <CardDescription>Step 1 of 3: capture required patient details</CardDescription>
           </CardHeader>
           <CardContent className="space-y-6">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -437,11 +437,11 @@ export function AddPatientForm() {
 
             <div className="flex items-center justify-between rounded-md border border-dashed p-3">
               <div>
-                <p className="text-sm font-medium">Advanced Details</p>
-                <p className="text-xs text-muted-foreground">Address, allergies, insurance, and notes.</p>
+                <p className="text-sm font-medium">Step 2 of 3 (Optional): Advanced Details</p>
+                <p className="text-xs text-muted-foreground">Address, allergies, insurance, and additional notes.</p>
               </div>
               <Button type="button" variant="outline" size="sm" onClick={() => setShowAdvanced((v) => !v)}>
-                {showAdvanced ? "Hide" : "Show"}
+                {showAdvanced ? "Hide Details" : "Show Details"}
               </Button>
             </div>
 
@@ -539,8 +539,8 @@ export function AddPatientForm() {
 
             <Card className="border-dashed">
               <CardHeader>
-                <CardTitle className="text-base">Doctor Handoff</CardTitle>
-                <CardDescription>Default flow: schedule now and send directly to queue.</CardDescription>
+                <CardTitle className="text-base">Step 3 of 3: Doctor Handoff</CardTitle>
+                <CardDescription>Schedule now and optionally send directly to queue.</CardDescription>
               </CardHeader>
               <CardContent className="space-y-4">
                 <div className="flex items-center gap-2">

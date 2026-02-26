@@ -31,6 +31,7 @@ import {
 import { formatDistanceToNow } from "date-fns"
 import { api } from "@/lib/api-client"
 import { useToast } from "@/hooks/use-toast"
+import { formatReasonLabel, formatStatusLabel } from "@/lib/utils"
 
 interface QueuePatient {
   id: string
@@ -64,23 +65,6 @@ function toLocalDateYYYYMMDD(date: Date) {
   const month = String(date.getMonth() + 1).padStart(2, "0")
   const day = String(date.getDate()).padStart(2, "0")
   return `${year}-${month}-${day}`
-}
-
-function getStatusLabel(status: QueuePatient["status"]) {
-  switch (status) {
-    case "Arrived":
-      return "In Queue"
-    case "InQueue":
-      return "In Queue"
-    case "InProgress":
-      return "In Progress"
-    case "OnHold":
-      return "On Hold"
-    case "NoShow":
-      return "No Show"
-    default:
-      return status
-  }
 }
 
 function getPrescriptionActionLabel(hasPrescription?: boolean) {
@@ -529,7 +513,7 @@ export function DoctorQueue({ doctorId, userRole }: DoctorQueueProps) {
                 size="sm"
                 variant={selectedDoctorId === doctor.id ? "default" : "ghost"}
                 onClick={() => setSelectedDoctorId(doctor.id)}
-                className="rounded-xl whitespace-nowrap"
+                className={`rounded-xl whitespace-nowrap ${selectedDoctorId === doctor.id ? "shadow-sm" : "opacity-80 hover:opacity-100"}`}
               >
                 {doctor.name}
               </Button>
@@ -543,13 +527,13 @@ export function DoctorQueue({ doctorId, userRole }: DoctorQueueProps) {
           <CardHeader>
             <CardTitle>Current Patient</CardTitle>
             <CardDescription>
-              {currentDoctorPatient.patientName} • {getStatusLabel(currentDoctorPatient.status)}
+              {currentDoctorPatient.patientName} • {formatStatusLabel(currentDoctorPatient.status)}
               {currentDoctorPatient.time ? ` • ${currentDoctorPatient.time}` : ""}
             </CardDescription>
           </CardHeader>
           <CardContent>
             <div className="text-sm mb-3">
-              <span className="font-medium">Reason:</span> {currentDoctorPatient.reason || "Consultation"}
+              <span className="font-medium">Reason:</span> {formatReasonLabel(currentDoctorPatient.reason || "Consultation")}
             </div>
             <div className="flex flex-wrap gap-2">
               <Button variant="outline" onClick={() => router.push(`/patients/${currentDoctorPatient.patientId}`)}>
@@ -617,7 +601,7 @@ export function DoctorQueue({ doctorId, userRole }: DoctorQueueProps) {
                     </CardTitle>
                     <CardDescription className="flex items-center gap-2">
                       <User className="h-4 w-4" />
-                      {patient.reason}
+                      {formatReasonLabel(patient.reason)}
                       {userRole !== "doctor" && patient.doctorName ? ` • ${patient.doctorName}` : ""}
                     </CardDescription>
                   </div>

@@ -20,6 +20,7 @@ import {
 } from "@/components/ui/alert-dialog"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { api } from "@/lib/api-client"
+import { formatDateForDisplay, formatReasonLabel } from "@/lib/utils"
 
 interface DoctorHistoryProps {
   doctorId: string
@@ -234,10 +235,10 @@ export function DoctorHistory({ doctorId }: DoctorHistoryProps) {
         <div className="flex items-center justify-between gap-2">
           <p className="font-medium">{entry.patientName}</p>
           <span className="text-xs text-muted-foreground">
-            {showDate ? `${entry.date.toLocaleDateString()} • ${entry.time}` : entry.time}
+            {showDate ? `${formatDateForDisplay(entry.date)} • ${entry.time}` : entry.time}
           </span>
         </div>
-        <p className="text-sm text-muted-foreground">{entry.reason}</p>
+        <p className="text-sm text-muted-foreground">{formatReasonLabel(entry.reason)}</p>
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <Button
             variant="outline"
@@ -320,7 +321,7 @@ export function DoctorHistory({ doctorId }: DoctorHistoryProps) {
               {activeDialog?.type === "diagnosis" ? "Diagnosis Summary" : "Prescription Summary"}
             </DialogTitle>
             <DialogDescription>
-              {activeDialog ? `${activeDialog.entry.patientName} • ${activeDialog.entry.date.toLocaleDateString()}` : ""}
+              {activeDialog ? `${activeDialog.entry.patientName} • ${formatDateForDisplay(activeDialog.entry.date)}` : ""}
             </DialogDescription>
           </DialogHeader>
 
@@ -358,7 +359,7 @@ export function DoctorHistory({ doctorId }: DoctorHistoryProps) {
                 <p className="font-medium">Medicines ({activeDetails.medicines.length})</p>
                 {activeDetails.prescriptionDate ? (
                   <p className="text-xs text-muted-foreground">
-                    Created on {new Date(activeDetails.prescriptionDate).toLocaleDateString()}
+                    Created on {formatDateForDisplay(activeDetails.prescriptionDate)}
                   </p>
                 ) : null}
               </div>

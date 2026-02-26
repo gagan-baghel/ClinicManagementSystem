@@ -32,6 +32,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { useToast } from "@/hooks/use-toast"
 import { api } from "@/lib/api-client"
 import { normalizeIndianPhone } from "@/lib/india"
+import { formatReasonLabel, formatStatusLabel } from "@/lib/utils"
 
 type AppointmentStatus = "Scheduled" | "Arrived" | "InQueue" | "InProgress" | "OnHold" | "NoShow" | "Completed" | "Cancelled"
 
@@ -115,23 +116,6 @@ function getClinicTimeOptions(stepMinutes = 5) {
     }
   }
   return options
-}
-
-function getStatusLabel(status: AppointmentStatus) {
-  switch (status) {
-    case "Arrived":
-      return "In Queue"
-    case "InQueue":
-      return "In Queue"
-    case "InProgress":
-      return "In Progress"
-    case "OnHold":
-      return "On Hold"
-    case "NoShow":
-      return "No Show"
-    default:
-      return status
-  }
 }
 
 function getStatusColor(status: AppointmentStatus) {
@@ -830,9 +814,9 @@ export function AppointmentManagement({ user }: AppointmentManagementProps) {
                         </div>
                       </TableCell>
                       <TableCell>{appointment.doctorName}</TableCell>
-                      <TableCell>{appointment.reason}</TableCell>
+                      <TableCell>{formatReasonLabel(appointment.reason)}</TableCell>
                       <TableCell>
-                        <Badge variant={getStatusColor(appointment.status)}>{getStatusLabel(appointment.status)}</Badge>
+                        <Badge variant={getStatusColor(appointment.status)}>{formatStatusLabel(appointment.status)}</Badge>
                       </TableCell>
                       <TableCell>
                         {user.role === "doctor" ? (

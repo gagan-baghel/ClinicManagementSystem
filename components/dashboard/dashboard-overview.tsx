@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -19,11 +19,11 @@ import {
 } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { api } from "@/lib/api-client";
 import { useApi } from "@/hooks/use-api";
 import { DashboardSkeleton } from "@/components/shared/loading-skeleton";
 import { ErrorDisplay } from "@/components/shared/error-boundary";
-import { formatCurrency, formatDateForDisplay } from "@/lib/utils";
+import { formatCurrency, formatDateForDisplay, formatStatusLabel } from "@/lib/utils";
+import { api } from "@/lib/api-client";
 
 interface DashboardOverviewProps {
   user: {
@@ -54,6 +54,7 @@ interface DashboardStats {
     amount?: number;
     date: string;
   }>;
+  todayAppointmentList: MobileAppointment[];
 }
 
 interface MobileAppointment {
@@ -76,58 +77,6 @@ export function DashboardOverview({ user }: DashboardOverviewProps) {
     refetchInterval: 30000,
   });
 
-  const [appointments, setAppointments] = useState<MobileAppointment[]>([]);
-  const [loadingAppointments, setLoadingAppointments] = useState(true);
-  const today = useMemo(() => new Date().toISOString().split("T")[0], []);
-
-  const loadAppointments = useCallback(async () => {
-    setLoadingAppointments(true);
-    const response = await api.appointments.getAll({
-      date: today,
-      limit: 40,
-      doctorId: user.role === "doctor" ? user.id : undefined,
-    });
-
-    if (!response.error && Array.isArray(response.data)) {
-      const mapped = response.data.map((apt: any) => ({
-        id: apt.id,
-        patientName: apt.patient?.name || "Unknown",
-        doctorName: apt.doctor?.name || "Doctor",
-        time: apt.time || "--:--",
-        reason: apt.reason || apt.type || "Consultation",
-        status: apt.status,
-        checkInTime: apt.checkInTime || undefined,
-      }));
-
-      const statusWeight: Record<string, number> = {
-        InProgress: 0,
-        InQueue: 1,
-        Arrived: 2,
-        OnHold: 3,
-        Scheduled: 4,
-        Completed: 5,
-        NoShow: 6,
-        Cancelled: 7,
-      };
-
-      mapped.sort((a, b) => {
-        const wA = statusWeight[a.status] ?? 99;
-        const wB = statusWeight[b.status] ?? 99;
-        if (wA !== wB) return wA - wB;
-        return a.time.localeCompare(b.time);
-      });
-
-      setAppointments(mapped);
-    } else {
-      setAppointments([]);
-    }
-    setLoadingAppointments(false);
-  }, [today, user.id, user.role]);
-
-  useEffect(() => {
-    loadAppointments();
-  }, [loadAppointments]);
-
   if (isLoading && !stats) return <DashboardSkeleton />;
   if (error && !stats) {
     return (
@@ -137,6 +86,7 @@ export function DashboardOverview({ user }: DashboardOverviewProps) {
     );
   }
   if (!stats) return null;
+  const appointments = stats.todayAppointmentList || [];
 
   const isDoctor = user.role === "doctor";
   const isReceptionist = user.role === "receptionist";
@@ -242,11 +192,7 @@ export function DashboardOverview({ user }: DashboardOverviewProps) {
                   Active: {active.length}
                 </span>
               </div>
-              {loadingAppointments ? (
-                <div className="rounded-2xl border border-blue-800/60 bg-blue-950/55 p-4 text-sm text-slate-300">
-                  Loading queue...
-                </div>
-              ) : waiting.length === 0 ? (
+              {waiting.length === 0 ? (
                 <div className="rounded-2xl border border-blue-800/60 bg-blue-950/55 p-4 text-sm text-slate-300">
                   No waiting patients right now.
                 </div>
@@ -410,7 +356,7 @@ export function DashboardOverview({ user }: DashboardOverviewProps) {
                       {activity.amount !== undefined ? (
                         <p className="text-sm font-semibold text-foreground">{formatCurrency(activity.amount)}</p>
                       ) : null}
-                      <p className="text-xs text-primary">{activity.status}</p>
+                      <p className="text-xs text-primary">{formatStatusLabel(activity.status)}</p>
                     </div>
                   </div>
                 ))

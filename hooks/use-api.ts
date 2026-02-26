@@ -36,7 +36,7 @@ export function useApi<T>(
     const [isLoading, setIsLoading] = useState<boolean>(options.enabled ?? true);
     const isMountedRef = useRef(true);
     const refetchIntervalRef = useRef<NodeJS.Timeout | null>(null);
-    const fetchCountRef = useRef(0);
+    const inFlightRef = useRef(false);
 
     const { enabled = true, refetchInterval } = options;
 
@@ -57,8 +57,10 @@ export function useApi<T>(
         } = currentOptions;
 
         if (!enabled) return;
+        if (inFlightRef.current) return;
 
-        setIsLoading(true);
+        inFlightRef.current = true;
+        setIsLoading((prev) => prev || data === null);
         setError(null);
 
         try {
@@ -79,9 +81,10 @@ export function useApi<T>(
             setData(null);
             onError?.(errorMessage);
         } finally {
+            inFlightRef.current = false;
             setIsLoading(false);
         }
-    }, [enabled]); // Only depend on enabled to allow explicit toggling if needed
+    }, [enabled, data]); // Only depend on enabled/data to preserve controlled fetch behavior
 
     // Initial fetch
     useEffect(() => {

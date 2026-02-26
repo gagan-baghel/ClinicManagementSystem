@@ -13,6 +13,7 @@ import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { useToast } from "@/components/ui/use-toast"
 import { api } from "@/lib/api-client"
+import { formatDateForDisplay } from "@/lib/utils"
 
 interface User {
   id: string
@@ -274,7 +275,7 @@ export function PatientManagement({ user }: PatientManagementProps) {
                           <Badge variant={patient.status === "Active" ? "default" : "secondary"}>{patient.status}</Badge>
                         </TableCell>
                       )}
-                      <TableCell>{new Date(patient.lastVisit).toLocaleDateString()}</TableCell>
+                      <TableCell>{formatDateForDisplay(patient.lastVisit)}</TableCell>
                       <TableCell>
                         <div className="flex flex-wrap gap-2">
                           <Button asChild size="sm">

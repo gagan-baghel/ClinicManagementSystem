@@ -7,7 +7,7 @@ import { Download, Loader2, TrendingUp, Users, FileText, Calendar, RefreshCw, Ac
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { api } from "@/lib/api-client"
 import { useToast } from "@/hooks/use-toast"
-import { formatCurrency } from "@/lib/utils"
+import { formatCurrency, formatDateTimeForDisplay, formatStatusLabel } from "@/lib/utils"
 
 interface DashboardStats {
   totalRevenue: number
@@ -123,10 +123,10 @@ export function ReportsView() {
       ["Pending Bills", String(stats.pendingBills)],
       ["Today's Appointments", String(stats.todayAppointments)],
       ["Queue Size", String(stats.queueSize)],
-      ["Active Users", String(extras.activeUsers ?? "N/A")],
-      ["Inactive Users", String(extras.inactiveUsers ?? "N/A")],
-      ["Active Services", String(extras.activeServices ?? "N/A")],
-      ["Inactive Services", String(extras.inactiveServices ?? "N/A")],
+      ["Active Users", String(extras.activeUsers ?? 0)],
+      ["Inactive Users", String(extras.inactiveUsers ?? 0)],
+      ["Active Services", String(extras.activeServices ?? 0)],
+      ["Inactive Services", String(extras.inactiveServices ?? 0)],
     ]
     const csv = rows.map((r) => r.join(",")).join("\n")
     const blob = new Blob([csv], { type: "text/csv" })
@@ -220,7 +220,7 @@ export function ReportsView() {
             <CardTitle className="text-sm font-medium">Active Users</CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">{extras.activeUsers ?? "-"}</div>
+            <div className="text-2xl font-bold">{extras.activeUsers ?? 0}</div>
             <Activity className="h-4 w-4 text-muted-foreground mt-2" />
           </CardContent>
         </Card>
@@ -229,7 +229,7 @@ export function ReportsView() {
             <CardTitle className="text-sm font-medium">Inactive Users</CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">{extras.inactiveUsers ?? "-"}</div>
+            <div className="text-2xl font-bold">{extras.inactiveUsers ?? 0}</div>
             <Activity className="h-4 w-4 text-muted-foreground mt-2" />
           </CardContent>
         </Card>
@@ -238,7 +238,7 @@ export function ReportsView() {
             <CardTitle className="text-sm font-medium">Active Services</CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">{extras.activeServices ?? "-"}</div>
+            <div className="text-2xl font-bold">{extras.activeServices ?? 0}</div>
             <Activity className="h-4 w-4 text-muted-foreground mt-2" />
           </CardContent>
         </Card>
@@ -247,7 +247,7 @@ export function ReportsView() {
             <CardTitle className="text-sm font-medium">Inactive Services</CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold">{extras.inactiveServices ?? "-"}</div>
+            <div className="text-2xl font-bold">{extras.inactiveServices ?? 0}</div>
             <Activity className="h-4 w-4 text-muted-foreground mt-2" />
           </CardContent>
         </Card>
@@ -274,9 +274,9 @@ export function ReportsView() {
                 <TableRow key={`${activity.type}-${activity.id}`}>
                   <TableCell className="capitalize">{activity.type}</TableCell>
                   <TableCell>{activity.description}</TableCell>
-                  <TableCell>{activity.status}</TableCell>
+                  <TableCell>{formatStatusLabel(activity.status)}</TableCell>
                   <TableCell>{activity.amount !== undefined ? formatCurrency(activity.amount) : "-"}</TableCell>
-                  <TableCell>{new Date(activity.date).toLocaleString()}</TableCell>
+                  <TableCell>{formatDateTimeForDisplay(activity.date)}</TableCell>
                 </TableRow>
               ))}
             </TableBody>

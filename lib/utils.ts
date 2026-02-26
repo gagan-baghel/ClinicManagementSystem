@@ -25,11 +25,53 @@ export function parseAPIDate(dateString: string): Date {
  */
 export function formatDateForDisplay(date: Date | string): string {
   const d = typeof date === 'string' ? new Date(date) : date;
-  return d.toLocaleDateString('en-IN', {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric'
+  return d.toLocaleDateString('en-GB');
+}
+
+/**
+ * Format date-time for display (e.g., "26/02/2026, 14:30")
+ */
+export function formatDateTimeForDisplay(date: Date | string): string {
+  const d = typeof date === "string" ? new Date(date) : date;
+  return d.toLocaleString("en-GB", {
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
   });
+}
+
+/**
+ * Map API status values to consistent UI labels.
+ */
+export function formatStatusLabel(status: string): string {
+  if (!status) return "-";
+  switch (status) {
+    case "Arrived":
+    case "InQueue":
+      return "In Queue";
+    case "InProgress":
+      return "In Progress";
+    case "OnHold":
+      return "On Hold";
+    case "NoShow":
+      return "No Show";
+    case "PartiallyPaid":
+      return "Partially Paid";
+    default:
+      return status;
+  }
+}
+
+/**
+ * Normalize short free-text labels like reasons to sentence case.
+ */
+export function formatReasonLabel(value: string): string {
+  const trimmed = value.trim();
+  if (!trimmed) return "-";
+  return trimmed.charAt(0).toUpperCase() + trimmed.slice(1);
 }
 
 /**
