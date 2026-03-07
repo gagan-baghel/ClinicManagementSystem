@@ -19,9 +19,12 @@ const bodyFont = Manrope({
 })
 
 export const metadata: Metadata = {
-  title: "Clinic Management System",
+  title: "MediFlow - Clinic Management System",
   description: "Internal clinic management system for healthcare providers",
-  generator: 'v0.dev'
+  icons: {
+    icon: "/favicon.ico",
+    apple: "/apple-icon.png",
+  },
 }
 
 export default function RootLayout({

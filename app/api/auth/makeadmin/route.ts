@@ -13,12 +13,15 @@ const makeAdminSchema = z.object({
     .regex(/[a-z]/, "Password must contain at least one lowercase letter")
     .regex(/[0-9]/, "Password must contain at least one number"),
   clinicId: z.string().trim().optional(),
+  bootstrapToken: z.string().optional(),
 });
 
 export async function POST(request: NextRequest) {
   try {
     const activeAdminCount = await db.user.count({ where: { role: "admin", isActive: true } });
     const clientIp = getClientIp(request);
+
+    // Rate limit: 1 request per minute per IP
     if (rateLimiter.isRateLimited(`makeadmin:${clientIp}`, 1, 60_000)) {
       return NextResponse.json(
         { error: "Too many requests. Please wait before retrying admin setup." },
@@ -26,6 +29,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // If admins already exist, caller must be an authenticated admin
     if (activeAdminCount > 0) {
       const authResult = await requirePermission(request, "settings:write");
       if (!authResult.authorized) {
@@ -48,28 +52,28 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const { name, email, password, clinicId } = parsed.data;
+    const { name, email, password, clinicId, bootstrapToken } = parsed.data;
 
+    // Bootstrap token is always required when no admins exist — in ALL environments
     if (activeAdminCount === 0) {
-      const isProduction = process.env.NODE_ENV === "production";
-      const bootstrapSecret = process.env.ADMIN_BOOTSTRAP_TOKEN || process.env.MAKEADMIN_SECRET_TOKEN;
+      const bootstrapSecret = process.env.ADMIN_BOOTSTRAP_TOKEN;
       const providedToken =
         request.headers.get("x-admin-bootstrap-token") ||
-        String((body as any)?.bootstrapToken || "");
+        bootstrapToken ||
+        "";
 
-      if (isProduction) {
-        if (!bootstrapSecret) {
-          return NextResponse.json(
-            { error: "Admin bootstrap is disabled in production. Set ADMIN_BOOTSTRAP_TOKEN to enable it." },
-            { status: 403 }
-          );
-        }
-        if (providedToken !== bootstrapSecret) {
-          return NextResponse.json(
-            { error: "Invalid admin bootstrap token" },
-            { status: 403 }
-          );
-        }
+      if (!bootstrapSecret) {
+        return NextResponse.json(
+          { error: "Admin bootstrap is disabled. Set ADMIN_BOOTSTRAP_TOKEN in your environment to enable it." },
+          { status: 403 }
+        );
+      }
+
+      if (providedToken !== bootstrapSecret) {
+        return NextResponse.json(
+          { error: "Invalid admin bootstrap token" },
+          { status: 403 }
+        );
       }
     }
 
@@ -117,7 +121,7 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({ user: created }, { status: 201 });
   } catch (error) {
-    console.error("Make admin error:", error);
+    console.error("Make admin error:", error instanceof Error ? error.message : String(error));
     return NextResponse.json({ error: "Internal Server Error" }, { status: 500 });
   }
 }

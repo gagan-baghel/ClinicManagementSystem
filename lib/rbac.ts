@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getSession } from "./auth";
+import { getSession, SessionPayload } from "./auth";
 import db from "./db";
 
 // Permission definitions
-type Permission = 
+type Permission =
   | "patients:read"
   | "patients:write"
   | "appointments:read"
@@ -67,7 +67,7 @@ const ROLE_PERMISSIONS: Record<string, Permission[]> = {
   ],
 };
 
-type AuthenticatedUser = {
+export type AuthenticatedUser = {
   id: string;
   name: string;
   email: string;
@@ -91,22 +91,22 @@ export function hasPermission(userRole: string, permission: Permission): boolean
  * Check if a user has any of the specified permissions
  */
 export function hasAnyPermission(userRole: string, permissions: Permission[]): boolean {
-  return permissions.some(permission => hasPermission(userRole, permission));
+  return permissions.some((permission) => hasPermission(userRole, permission));
 }
 
 /**
  * Check if a user has all of the specified permissions
  */
 export function hasAllPermissions(userRole: string, permissions: Permission[]): boolean {
-  return permissions.every(permission => hasPermission(userRole, permission));
+  return permissions.every((permission) => hasPermission(userRole, permission));
 }
 
 /**
  * Middleware to require authentication
  */
-export async function requireAuth(request: NextRequest): Promise<AuthCheckResult> {
+export async function requireAuth(_request: NextRequest): Promise<AuthCheckResult> {
   const session = await getSession();
-  
+
   if (!session || !session.user?.id) {
     return {
       authorized: false,
@@ -139,7 +139,7 @@ export async function requireAuth(request: NextRequest): Promise<AuthCheckResult
       },
     });
   } catch (error) {
-    console.error("Auth user lookup failed:", error);
+    console.error("Auth user lookup failed:", error instanceof Error ? error.message : String(error));
     return {
       authorized: false,
       response: NextResponse.json(
@@ -179,13 +179,13 @@ export async function requirePermission(
   permission: Permission
 ): Promise<AuthCheckResult> {
   const authResult = await requireAuth(request);
-  
+
   if (!authResult.authorized) {
     return authResult;
   }
 
-  const user = authResult.user!;
-  
+  const { user } = authResult;
+
   if (!hasPermission(user.role, permission)) {
     return {
       authorized: false,
@@ -196,10 +196,7 @@ export async function requirePermission(
     };
   }
 
-  return {
-    authorized: true,
-    user,
-  };
+  return { authorized: true, user };
 }
 
 /**
@@ -210,13 +207,13 @@ export async function requireAnyPermission(
   permissions: Permission[]
 ): Promise<AuthCheckResult> {
   const authResult = await requireAuth(request);
-  
+
   if (!authResult.authorized) {
     return authResult;
   }
 
-  const user = authResult.user!;
-  
+  const { user } = authResult;
+
   if (!hasAnyPermission(user.role, permissions)) {
     return {
       authorized: false,
@@ -227,21 +224,18 @@ export async function requireAnyPermission(
     };
   }
 
-  return {
-    authorized: true,
-    user,
-  };
+  return { authorized: true, user };
 }
 
 /**
- * Helper to validate request body against a Zod schema
+ * Validate request body against a Zod schema — typed, no `any` parameters
  */
 export async function validateRequestBody<T>(
   request: NextRequest,
-  schema: any
+  schema: { safeParse: (data: unknown) => { success: true; data: T } | { success: false; error: { errors: Array<{ path: Array<string | number>; message: string }> } } }
 ): Promise<{ success: true; data: T } | { success: false; response: NextResponse }> {
   try {
-    const body = await request.json();
+    const body: unknown = await request.json();
     const result = schema.safeParse(body);
 
     if (!result.success) {
@@ -250,7 +244,7 @@ export async function validateRequestBody<T>(
         response: NextResponse.json(
           {
             error: "Validation failed",
-            details: result.error.errors.map((err: { path: Array<string | number>; message: string }) => ({
+            details: result.error.errors.map((err) => ({
               field: err.path.join("."),
               message: err.message,
             })),
@@ -260,11 +254,8 @@ export async function validateRequestBody<T>(
       };
     }
 
-    return {
-      success: true,
-      data: result.data,
-    };
-  } catch (error) {
+    return { success: true, data: result.data };
+  } catch {
     return {
       success: false,
       response: NextResponse.json(
@@ -276,25 +267,19 @@ export async function validateRequestBody<T>(
 }
 
 /**
- * Helper to get client IP address
+ * Get client IP address from request headers
  */
 export function getClientIp(request: NextRequest): string {
   const forwarded = request.headers.get("x-forwarded-for");
   const realIp = request.headers.get("x-real-ip");
-  
-  if (forwarded) {
-    return forwarded.split(",")[0].trim();
-  }
-  
-  if (realIp) {
-    return realIp;
-  }
-  
+
+  if (forwarded) return forwarded.split(",")[0].trim();
+  if (realIp) return realIp;
   return "unknown";
 }
 
 /**
- * Helper to get user agent
+ * Get user agent from request headers
  */
 export function getUserAgent(request: NextRequest): string {
   return request.headers.get("user-agent") || "unknown";

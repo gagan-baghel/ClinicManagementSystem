@@ -30,6 +30,7 @@ export function useApi<T>(
 ): UseApiResult<T> {
     const fetcherRef = useRef(fetcher);
     const optionsRef = useRef(options);
+    const dataRef = useRef<T | null>(null);
 
     const [data, setData] = useState<T | null>(null);
     const [error, setError] = useState<string | null>(null);
@@ -48,6 +49,10 @@ export function useApi<T>(
         optionsRef.current = options;
     }, [options]);
 
+    useEffect(() => {
+        dataRef.current = data;
+    }, [data]);
+
     const fetchData = useCallback(async () => {
         const currentOptions = optionsRef.current;
         const {
@@ -60,7 +65,7 @@ export function useApi<T>(
         if (inFlightRef.current) return;
 
         inFlightRef.current = true;
-        setIsLoading((prev) => prev || data === null);
+        setIsLoading((prev) => prev || dataRef.current === null);
         setError(null);
 
         try {
@@ -84,7 +89,7 @@ export function useApi<T>(
             inFlightRef.current = false;
             setIsLoading(false);
         }
-    }, [enabled, data]); // Only depend on enabled/data to preserve controlled fetch behavior
+    }, []);
 
     // Initial fetch
     useEffect(() => {

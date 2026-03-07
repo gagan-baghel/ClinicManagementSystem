@@ -1,4 +1,7 @@
-# MediFlow - Clinic Management System
+# 🏥 MediFlow - Clinic Management System
+
+![MediFlow App Screenshot](/public/appScreenshot.png)
+
 
 ## 🏥 Project Overview
 MediFlow is a modern, comprehensive Clinic Management System designed to streamline healthcare operations. It supports role-based access for **Doctors** and **Receptionists**, facilitating efficient patient management, appointment scheduling, billing, and clinical analytics.

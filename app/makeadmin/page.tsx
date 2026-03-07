@@ -13,6 +13,7 @@ export default function MakeAdminPage() {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [bootstrapToken, setBootstrapToken] = useState("");
   const [clinicId, setClinicId] = useState("clinic_1");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -34,7 +35,7 @@ export default function MakeAdminPage() {
       const res = await fetch("/api/auth/makeadmin", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, email, password, clinicId }),
+        body: JSON.stringify({ name, email, password, clinicId, bootstrapToken }),
         signal: controller.signal,
       });
       clearTimeout(timeout);
@@ -58,6 +59,7 @@ export default function MakeAdminPage() {
       setName("");
       setEmail("");
       setPassword("");
+      setBootstrapToken("");
     } catch (err: any) {
       if (err?.name === "AbortError") {
         setError("Request timed out. Please try again.");
@@ -140,6 +142,22 @@ export default function MakeAdminPage() {
                 placeholder="clinic_1"
                 disabled={loading}
               />
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="bootstrapToken">Bootstrap Token</Label>
+              <Input
+                id="bootstrapToken"
+                type="password"
+                value={bootstrapToken}
+                onChange={(e) => setBootstrapToken(e.target.value)}
+                placeholder="ADMIN_BOOTSTRAP_TOKEN from .env.local"
+                autoComplete="off"
+                disabled={loading}
+              />
+              <p className="text-xs text-muted-foreground">
+                Required for first admin creation. Use the value of ADMIN_BOOTSTRAP_TOKEN.
+              </p>
             </div>
 
             <Button type="submit" className="w-full" disabled={loading}>

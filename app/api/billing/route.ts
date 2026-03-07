@@ -1,8 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { billingService } from "@/services/billing-service";
-import { requireAnyPermission, getClientIp, getUserAgent } from "@/lib/rbac";
+import { requireAnyPermission, validateRequestBody, getClientIp, getUserAgent } from "@/lib/rbac";
 import db from "@/lib/db";
-import { isPaymentMethod } from "@/lib/india";
+import { createBillSchema, type CreateBillInput } from "@/lib/validation";
+
+const MAX_PAGE_LIMIT = 100;
 
 export async function GET(request: NextRequest) {
     const authResult = await requireAnyPermission(request, ["billing:read"]);
@@ -19,32 +21,27 @@ export async function GET(request: NextRequest) {
         const page = searchParams.get("page");
         const limit = searchParams.get("limit");
 
-        const filter: any = {
-            patientId,
-            status,
-        };
+        const filter: Record<string, unknown> = { patientId, status };
 
-        // Date filtering
         if (startDate) {
-            filter.startDate = new Date(startDate);
+            const parsedStart = new Date(startDate);
+            if (!isNaN(parsedStart.getTime())) filter.startDate = parsedStart;
         }
         if (endDate) {
-            filter.endDate = new Date(endDate);
+            const parsedEnd = new Date(endDate);
+            if (!isNaN(parsedEnd.getTime())) filter.endDate = parsedEnd;
         }
 
         const pagination = {
-            page: page ? parseInt(page) : 1,
-            limit: limit ? parseInt(limit) : 50,
+            page: Math.max(1, page ? parseInt(page, 10) : 1),
+            limit: Math.min(MAX_PAGE_LIMIT, Math.max(1, limit ? parseInt(limit, 10) : 50)),
         };
 
-        const bills = await billingService.getAll(filter, pagination);
+        const bills = await billingService.getAll(filter as Parameters<typeof billingService.getAll>[0], pagination);
         return NextResponse.json(bills);
     } catch (error) {
         console.error("Get bills error:", error);
-        return NextResponse.json(
-            { error: "Failed to fetch bills" },
-            { status: 500 }
-        );
+        return NextResponse.json({ error: "Failed to fetch bills" }, { status: 500 });
     }
 }
 
@@ -54,56 +51,23 @@ export async function POST(request: NextRequest) {
         return authResult.response;
     }
 
+    // Use Zod for consistent, type-safe validation
+    const validation = await validateRequestBody<CreateBillInput>(request, createBillSchema);
+    if (!validation.success) {
+        return validation.response;
+    }
+
     try {
-        const body = await request.json();
-        const {
+        const { patientId, encounterId, items, tax, discount, paymentMethod, paidAmount } = validation.data;
+
+        const bill = await billingService.create({
             patientId,
-            encounterId,
+            encounterId: encounterId ?? "",
             items,
             tax,
             discount,
             paymentMethod,
-            paidAmount,
-            dueDate
-        } = body;
-
-        // Validation
-        if (!patientId || !items || !Array.isArray(items) || items.length === 0) {
-            return NextResponse.json(
-                { error: "Missing required fields: patientId, items (must be non-empty array)" },
-                { status: 400 }
-            );
-        }
-        if (!encounterId) {
-            return NextResponse.json(
-                { error: "encounterId is required. Bills must be linked to a consultation encounter." },
-                { status: 400 }
-            );
-        }
-
-        if (!paymentMethod) {
-            return NextResponse.json(
-                { error: "Missing required field: paymentMethod" },
-                { status: 400 }
-            );
-        }
-
-        if (!isPaymentMethod(String(paymentMethod))) {
-            return NextResponse.json(
-                { error: "Invalid payment method. Allowed: Cash, UPI, Card, NetBanking, Insurance" },
-                { status: 400 }
-            );
-        }
-
-        const bill = await billingService.create({
-            patientId,
-            encounterId,
-            items,
-            tax: Number(tax || 0),
-            discount: Number(discount || 0),
-            paymentMethod,
-            paidAmount: Number(paidAmount || 0),
-            dueDate: dueDate ? new Date(dueDate) : undefined,
+            paidAmount: paidAmount ?? 0,
         });
 
         // Create audit log
@@ -117,33 +81,24 @@ export async function POST(request: NextRequest) {
                     after: {
                         patientId: bill.patientId,
                         totalAmount: bill.totalAmount,
-                        status: bill.status
-                    }
+                        status: bill.status,
+                    },
                 },
                 ipAddress: getClientIp(request),
-                userAgent: getUserAgent(request)
-            }
+                userAgent: getUserAgent(request),
+            },
         });
 
         return NextResponse.json(bill, { status: 201 });
-    } catch (error: any) {
+    } catch (error: unknown) {
         console.error("Create bill error:", error);
-        if (typeof error?.message === "string" && (
-            error.message.includes("Bill") ||
-            error.message.includes("Encounter") ||
-            error.message.includes("Tax") ||
-            error.message.includes("Discount") ||
-            error.message.includes("Paid amount") ||
-            error.message.includes("payment method")
-        )) {
-            return NextResponse.json(
-                { error: error.message },
-                { status: 400 }
-            );
+        // Propagate known domain/validation errors from the service layer
+        if (error instanceof Error && error.message) {
+            const knownPhrases = ["Bill", "Encounter", "Tax", "Discount", "Paid amount", "payment method"];
+            if (knownPhrases.some((p) => error.message.includes(p))) {
+                return NextResponse.json({ error: error.message }, { status: 400 });
+            }
         }
-        return NextResponse.json(
-            { error: "Failed to create bill" },
-            { status: 500 }
-        );
+        return NextResponse.json({ error: "Failed to create bill" }, { status: 500 });
     }
 }

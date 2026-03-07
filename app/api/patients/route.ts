@@ -1,18 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { patientService } from "@/services/patient-service";
-import { requireAnyPermission, getClientIp, getUserAgent } from "@/lib/rbac";
+import { requireAnyPermission, validateRequestBody, getClientIp, getUserAgent } from "@/lib/rbac";
 import db from "@/lib/db";
+import { createPatientSchema, type CreatePatientInput } from "@/lib/validation";
 import { normalizeIndianPhone } from "@/lib/india";
 
-function serializeError(error: any) {
-    return {
-        name: error?.name,
-        message: error?.message,
-        code: error?.code,
-        meta: error?.meta,
-        stack: typeof error?.stack === "string" ? error.stack.split("\n").slice(0, 5).join("\n") : undefined,
-    };
-}
+const MAX_PAGE_LIMIT = 100;
 
 export async function GET(request: NextRequest) {
     const requestId = request.headers.get("x-request-id") || "unknown";
@@ -28,23 +21,20 @@ export async function GET(request: NextRequest) {
         const page = searchParams.get("page");
         const limit = searchParams.get("limit");
 
-        const filter = {
-            status,
-            search,
-        };
-
+        const filter = { status, search };
         const pagination = {
-            page: page ? parseInt(page) : 1,
-            limit: limit ? parseInt(limit) : 50,
+            page: Math.max(1, page ? parseInt(page, 10) : 1),
+            limit: Math.min(MAX_PAGE_LIMIT, Math.max(1, limit ? parseInt(limit, 10) : 50)),
         };
 
         const patients = await patientService.getAll(filter, pagination);
         return NextResponse.json(patients);
     } catch (error) {
+        // Log full error server-side, return safe message to client
         console.error("[patients.get] error", {
             requestId,
             query: Object.fromEntries(new URL(request.url).searchParams.entries()),
-            error: serializeError(error),
+            error: error instanceof Error ? error.message : String(error),
         });
         return NextResponse.json(
             { error: "Failed to fetch patients", requestId },
@@ -60,112 +50,76 @@ export async function POST(request: NextRequest) {
         return authResult.response;
     }
 
+    // Use Zod for single-source-of-truth validation
+    const validation = await validateRequestBody<CreatePatientInput>(request, createPatientSchema);
+    if (!validation.success) {
+        return validation.response;
+    }
+
     try {
-        const body = await request.json().catch(() => ({} as any));
-        const normalizedName = String(body?.name ?? "").trim();
-        const rawPhone = String(body?.phone ?? "").trim();
-        const normalizedPhone = normalizeIndianPhone(rawPhone);
-        const normalizedEmail =
-            body?.email && String(body.email).trim().length > 0
-                ? String(body.email).trim().toLowerCase()
-                : undefined;
-        const normalizedNotes =
-            body?.notes && String(body.notes).trim().length > 0
-                ? String(body.notes).trim()
-                : undefined;
-        const normalizedGender = String(body?.gender ?? "");
-        const normalizedAge = Number.parseInt(String(body?.age ?? ""), 10);
+        const data = validation.data;
 
-        const details: Array<{ field: string; message: string }> = [];
-        if (!normalizedName || normalizedName.length < 2) {
-            details.push({ field: "name", message: "Name must be at least 2 characters" });
-        }
-        if (!Number.isFinite(normalizedAge) || normalizedAge < 0 || normalizedAge > 150) {
-            details.push({ field: "age", message: "Age must be between 0 and 150" });
-        }
-        if (!["Male", "Female", "Other"].includes(normalizedGender)) {
-            details.push({ field: "gender", message: "Gender must be Male, Female, or Other" });
-        }
-        if (!rawPhone) {
-            details.push({ field: "phone", message: "Phone number is required" });
-        } else if (!normalizedPhone) {
-            details.push({
-                field: "phone",
-                message: "Use a valid mobile number (for India: +91XXXXXXXXXX or 10 digits starting with 6-9)",
-            });
-        }
-        if (normalizedEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
-            details.push({ field: "email", message: "Enter a valid email address" });
-        }
-
-        if (details.length > 0) {
-            console.warn("[patients.create] validation failed", {
-                requestId,
-                bodyKeys: Object.keys(body || {}),
-                details,
-            });
+        // Normalize phone for Indian format
+        const normalizedPhone = normalizeIndianPhone(data.phone);
+        if (!normalizedPhone) {
             return NextResponse.json(
-                { error: "Validation failed", details, requestId },
+                {
+                    error: "Validation failed",
+                    details: [{
+                        field: "phone",
+                        message: "Use a valid mobile number (for India: +91XXXXXXXXXX or 10 digits starting with 6-9)",
+                    }],
+                    requestId,
+                },
                 { status: 400 }
             );
         }
 
         const patient = await patientService.create({
-            name: normalizedName,
-            age: normalizedAge,
-            gender: normalizedGender,
-            phone: normalizedPhone as string,
-            email: normalizedEmail,
-            address: body?.address ? String(body.address) : undefined,
-            notes: normalizedNotes,
-            bloodGroup: body?.bloodGroup ? String(body.bloodGroup) : undefined,
-            allergies: Array.isArray(body?.allergies)
-                ? body.allergies.filter((x: any) => typeof x === "string" && x.trim().length > 0)
-                : [],
-            emergencyContact: body?.emergencyContact && typeof body.emergencyContact === "object"
-                ? body.emergencyContact
-                : undefined,
-            insuranceInfo: body?.insuranceInfo && typeof body.insuranceInfo === "object"
-                ? body.insuranceInfo
-                : undefined,
+            ...data,
+            phone: normalizedPhone,
         });
 
-        // Create audit log
-        try {
-            await db.auditLog.create({
-                data: {
-                    userId: authResult.user.id,
-                    action: "CREATE",
-                    entityType: "Patient",
-                    entityId: patient.id,
-                    changes: {
-                        after: {
-                            name: patient.name,
-                            phone: patient.phone,
-                            age: patient.age
-                        }
+        // Create audit log (non-blocking — failure should not break the response)
+        db.auditLog.create({
+            data: {
+                userId: authResult.user.id,
+                action: "CREATE",
+                entityType: "Patient",
+                entityId: patient.id,
+                changes: {
+                    after: {
+                        name: patient.name,
+                        phone: patient.phone,
+                        age: patient.age,
                     },
-                    ipAddress: getClientIp(request),
-                    userAgent: getUserAgent(request)
-                }
-            });
-        } catch (auditError) {
+                },
+                ipAddress: getClientIp(request),
+                userAgent: getUserAgent(request),
+            },
+        }).catch((auditError: unknown) => {
             console.warn("[patients.create] audit log failed", {
                 requestId,
                 patientId: patient.id,
-                error: serializeError(auditError),
+                error: auditError instanceof Error ? auditError.message : String(auditError),
             });
-        }
-
-        return NextResponse.json(patient, { status: 201 });
-    } catch (error: any) {
-        console.error("[patients.create] error", {
-            requestId,
-            error: serializeError(error),
         });
 
-        // Handle duplicate phone number
-        if (error.code === 'P2002' && error.meta?.target?.includes('phone')) {
+        return NextResponse.json(patient, { status: 201 });
+    } catch (error: unknown) {
+        // Log full error server-side only — never expose stack traces to clients
+        console.error("[patients.create] error", {
+            requestId,
+            error: error instanceof Error ? { name: error.name, message: error.message, code: (error as NodeJS.ErrnoException).code } : String(error),
+        });
+
+        // Handle duplicate phone number (Prisma P2002)
+        if (
+            error !== null &&
+            typeof error === "object" &&
+            "code" in error &&
+            (error as { code?: string }).code === "P2002"
+        ) {
             return NextResponse.json(
                 { error: "A patient with this phone number already exists", requestId },
                 { status: 409 }
