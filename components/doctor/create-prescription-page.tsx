@@ -14,6 +14,7 @@ import { useToast } from "@/hooks/use-toast"
 import { MedicineSearch } from "@/components/ui/medicine-search"
 import { api } from "@/lib/api-client"
 import { formatDateForDisplay } from "@/lib/utils"
+import { ClinicalInsightsCard, type ClinicalInsightDraft } from "@/components/ai/clinical-insights-card"
 
 interface Medicine {
   id: string
@@ -271,6 +272,21 @@ export function CreatePrescriptionPage({
 
   const removeMedicine = (medicineId: string) => {
     setMedicines(medicines.filter((m) => m.id !== medicineId))
+  }
+
+  const applyAiDraft = (draft: ClinicalInsightDraft) => {
+    setSymptoms(draft.chiefComplaint || "")
+    setDiagnosis(draft.diagnosis || "")
+    setAdvice(
+      [draft.treatmentPlan, draft.patientInstructions, draft.followUpSuggestion ? `Follow-up: ${draft.followUpSuggestion}` : ""]
+        .filter(Boolean)
+        .join("\n\n"),
+    )
+    setNotes(draft.chartNote || "")
+    toast({
+      title: "AI draft applied",
+      description: "Review the prefilled consultation, diagnosis, and advice before saving.",
+    })
   }
 
   const savePrescription = async () => {
@@ -573,6 +589,16 @@ export function CreatePrescriptionPage({
               </div>
             </CardContent>
           </Card>
+        )}
+
+        {selectedPatient && (
+          <ClinicalInsightsCard
+            patientId={selectedPatient.id}
+            appointmentId={selectedPatient.appointmentId}
+            title="AI Consultation Prep"
+            description="AI-generated review of symptoms, history, vitals, diagnoses, prescriptions, and available notes before final clinical decisions."
+            onApplyDraft={applyAiDraft}
+          />
         )}
 
         {/* Only show consultation details if patient is selected */}

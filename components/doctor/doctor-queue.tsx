@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Clock, User, AlertCircle, Loader2, RefreshCw } from "lucide-react"
+import { Clock, User, AlertCircle, Loader2, RefreshCw, Activity, ClipboardCheck } from "lucide-react"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -32,6 +32,7 @@ import { formatDistanceToNow } from "date-fns"
 import { api } from "@/lib/api-client"
 import { useToast } from "@/hooks/use-toast"
 import { formatReasonLabel, formatStatusLabel } from "@/lib/utils"
+import { ClinicalInsightsCard, type ClinicalInsightDraft } from "@/components/ai/clinical-insights-card"
 
 interface QueuePatient {
   id: string
@@ -239,6 +240,8 @@ export function DoctorQueue({ doctorId, userRole }: DoctorQueueProps) {
     return weighted[0] || null
   }, [selectedDoctorQueue, userRole])
   const waitingCount = selectedDoctorQueue.filter((item) => item.status === "Arrived" || item.status === "InQueue" || item.status === "OnHold").length
+  const inProgressCount = selectedDoctorQueue.filter((item) => item.status === "InProgress").length
+  const urgentCount = selectedDoctorQueue.filter((item) => item.priority === "Urgent").length
   const displayedQueue = [...selectedDoctorQueue].sort((a, b) => a.checkInTime.getTime() - b.checkInTime.getTime())
   const queueList =
     userRole === "doctor" && currentDoctorPatient
@@ -416,6 +419,17 @@ export function DoctorQueue({ doctorId, userRole }: DoctorQueueProps) {
     })
   }
 
+  const applyConsultationDraft = (draft: ClinicalInsightDraft) => {
+    setConsultChiefComplaint(draft.chiefComplaint || "")
+    setConsultDiagnosis(draft.diagnosis || "")
+    setConsultTreatment(draft.treatmentPlan || "")
+    setConsultNotes(draft.chartNote || "")
+    toast({
+      title: "AI draft applied",
+      description: "Review the draft findings before saving the consultation.",
+    })
+  }
+
   const handleFinishConsultation = async (patient: QueuePatient) => {
     setUpdatingId(patient.appointmentId)
     const response = await api.appointments.updateStatus(patient.appointmentId, "Completed", "InProgress")
@@ -485,9 +499,13 @@ export function DoctorQueue({ doctorId, userRole }: DoctorQueueProps) {
     <div className="space-y-6">
       <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
         <div>
-          <h1 className="text-3xl font-bold tracking-tight">Patient Queue</h1>
+          <h1 className="text-3xl font-bold tracking-tight">
+            {userRole === "doctor" ? "Consultation Workspace" : "Queue Management"}
+          </h1>
           <p className="text-muted-foreground">
-            {waitingCount} {waitingCount === 1 ? "patient" : "patients"} waiting
+            {userRole === "doctor"
+              ? "Open the active patient, review AI guidance, document findings, and complete the visit from one workspace."
+              : "Keep waiting patients moving to the correct doctor without losing the real queue order."}
           </p>
         </div>
         <div className="flex items-end gap-2">
@@ -500,6 +518,55 @@ export function DoctorQueue({ doctorId, userRole }: DoctorQueueProps) {
             <span className="ml-2">Refresh</span>
           </Button>
         </div>
+      </div>
+
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <Card className="border-border/70 bg-card/90">
+          <CardHeader className="pb-2">
+            <CardTitle className="flex items-center gap-2 text-sm font-medium">
+              <Activity className="h-4 w-4 text-primary" />
+              Waiting now
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold">{waitingCount}</div>
+            <p className="text-xs text-muted-foreground">Patients ready or nearly ready for the doctor.</p>
+          </CardContent>
+        </Card>
+        <Card className="border-border/70 bg-card/90">
+          <CardHeader className="pb-2">
+            <CardTitle className="flex items-center gap-2 text-sm font-medium">
+              <ClipboardCheck className="h-4 w-4 text-primary" />
+              In progress
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold">{inProgressCount}</div>
+            <p className="text-xs text-muted-foreground">
+              {userRole === "doctor" ? "Consultations currently active for you." : "Consultations currently active."}
+            </p>
+          </CardContent>
+        </Card>
+        <Card className="border-border/70 bg-card/90">
+          <CardHeader className="pb-2">
+            <CardTitle className="text-sm font-medium">Urgent watch</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold">{urgentCount}</div>
+            <p className="text-xs text-muted-foreground">Patients flagged urgent in this filtered queue.</p>
+          </CardContent>
+        </Card>
+        <Card className="border-border/70 bg-card/90">
+          <CardHeader className="pb-2">
+            <CardTitle className="text-sm font-medium">Filtered queue</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <div className="text-2xl font-bold">{selectedDoctorQueue.length}</div>
+            <p className="text-xs text-muted-foreground">
+              {userRole === "doctor" ? "All visible visits for your workday." : "Visits for the selected doctor and date."}
+            </p>
+          </CardContent>
+        </Card>
       </div>
 
       {userRole !== "doctor" && (
@@ -523,21 +590,42 @@ export function DoctorQueue({ doctorId, userRole }: DoctorQueueProps) {
       )}
 
       {userRole === "doctor" && currentDoctorPatient && (
-        <Card className="border-primary/30">
-          <CardHeader>
+        <Card className="border-primary/30 bg-primary/5 dark:bg-blue-500/10">
+          <CardHeader className="pb-4">
             <CardTitle>Current Patient</CardTitle>
             <CardDescription>
               {currentDoctorPatient.patientName} • {formatStatusLabel(currentDoctorPatient.status)}
               {currentDoctorPatient.time ? ` • ${currentDoctorPatient.time}` : ""}
             </CardDescription>
           </CardHeader>
-          <CardContent>
-            <div className="text-sm mb-3">
-              <span className="font-medium">Reason:</span> {formatReasonLabel(currentDoctorPatient.reason || "Consultation")}
+          <CardContent className="space-y-5">
+            <div className="grid gap-4 md:grid-cols-[1.4fr_0.6fr]">
+              <div className="rounded-2xl border border-border/70 bg-background/85 p-4">
+                <p className="text-sm font-medium uppercase tracking-[0.16em] text-primary/80">What to review now</p>
+                <p className="mt-2 text-lg font-semibold text-foreground">
+                  {formatReasonLabel(currentDoctorPatient.reason || "Consultation")}
+                </p>
+                <p className="mt-2 text-sm text-muted-foreground">
+                  Open consultation first, apply or edit the AI draft, then finalize prescription or complete the visit.
+                </p>
+              </div>
+              <div className="rounded-2xl border border-border/70 bg-background/85 p-4">
+                <p className="text-sm font-medium text-foreground">Queue context</p>
+                <div className="mt-3 space-y-2 text-sm text-muted-foreground">
+                  <div className="flex items-center justify-between">
+                    <span>Waiting behind</span>
+                    <span className="font-semibold text-foreground">{queueList.length}</span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span>Urgent in queue</span>
+                    <span className="font-semibold text-foreground">{urgentCount}</span>
+                  </div>
+                </div>
+              </div>
             </div>
             <div className="flex flex-wrap gap-2">
               <Button variant="outline" onClick={() => router.push(`/patients/${currentDoctorPatient.patientId}`)}>
-                View Patient
+                View full chart
               </Button>
               {(currentDoctorPatient.status === "Scheduled" || currentDoctorPatient.status === "InQueue" || currentDoctorPatient.status === "Arrived" || currentDoctorPatient.status === "OnHold") && (
                 <Button
@@ -545,13 +633,13 @@ export function DoctorQueue({ doctorId, userRole }: DoctorQueueProps) {
                   disabled={updatingId === currentDoctorPatient.appointmentId}
                 >
                   {updatingId === currentDoctorPatient.appointmentId ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-                  {updatingId === currentDoctorPatient.appointmentId ? "Updating..." : "Start Consultation"}
+                  {updatingId === currentDoctorPatient.appointmentId ? "Updating..." : "Start consultation"}
                 </Button>
               )}
               {currentDoctorPatient.status === "InProgress" && (
                 <>
                   <Button variant="outline" onClick={() => openConsultationDialog(currentDoctorPatient)}>
-                    Open Diagnosis
+                    Open consultation notes
                   </Button>
                   <Button onClick={() => openPrescription(currentDoctorPatient)}>
                     {getPrescriptionActionLabel(currentDoctorPatient.hasPrescription)}
@@ -562,7 +650,7 @@ export function DoctorQueue({ doctorId, userRole }: DoctorQueueProps) {
                     disabled={updatingId === currentDoctorPatient.appointmentId}
                   >
                     {updatingId === currentDoctorPatient.appointmentId ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-                    {updatingId === currentDoctorPatient.appointmentId ? "Completing..." : "Complete Diagnosis"}
+                    {updatingId === currentDoctorPatient.appointmentId ? "Completing..." : "Complete visit"}
                   </Button>
                 </>
               )}
@@ -581,6 +669,14 @@ export function DoctorQueue({ doctorId, userRole }: DoctorQueueProps) {
                 ? "You have no waiting patient after current consultation."
                 : "No queue entries for selected doctor on selected date"}
             </p>
+            <div className="mt-4 flex flex-wrap justify-center gap-2">
+              <Button variant="outline" onClick={() => router.push("/appointments")}>
+                Open appointments
+              </Button>
+              <Button variant="outline" onClick={() => router.push("/patients")}>
+                Open patients
+              </Button>
+            </div>
           </CardContent>
         </Card>
       ) : (
@@ -615,9 +711,18 @@ export function DoctorQueue({ doctorId, userRole }: DoctorQueueProps) {
                 </div>
               </CardHeader>
               <CardContent>
+                {userRole === "doctor" ? (
+                  <div className="mb-4 rounded-2xl border border-border/70 bg-muted/30 p-3 text-sm text-muted-foreground">
+                    {patient.status === "InProgress"
+                      ? "Continue documentation, review AI notes if needed, then complete the visit."
+                      : index === 0
+                        ? "This is the next patient to review after your current consultation."
+                        : "Patient is already in the visible queue and ready for the next available consultation slot."}
+                  </div>
+                ) : null}
                 <div className="flex flex-wrap gap-2">
-                  <Button onClick={() => { window.location.href = `/patients/${patient.patientId}` }} variant="outline">
-                    View Patient
+                  <Button onClick={() => router.push(`/patients/${patient.patientId}`)} variant="outline">
+                    View patient
                   </Button>
 
                   {userRole !== "doctor" && (patient.status === "Scheduled" || patient.status === "Arrived") && (
@@ -626,7 +731,7 @@ export function DoctorQueue({ doctorId, userRole }: DoctorQueueProps) {
                       disabled={updatingId === patient.appointmentId}
                     >
                       {updatingId === patient.appointmentId ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-                      {updatingId === patient.appointmentId ? "Updating..." : "Add to Queue"}
+                      {updatingId === patient.appointmentId ? "Updating..." : "Add to queue"}
                     </Button>
                   )}
 
@@ -640,7 +745,7 @@ export function DoctorQueue({ doctorId, userRole }: DoctorQueueProps) {
                       disabled={updatingId === patient.appointmentId}
                     >
                       {updatingId === patient.appointmentId ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-                      {updatingId === patient.appointmentId ? "Updating..." : "Start Consultation"}
+                      {updatingId === patient.appointmentId ? "Updating..." : "Start consultation"}
                     </Button>
                   )}
 
@@ -648,7 +753,7 @@ export function DoctorQueue({ doctorId, userRole }: DoctorQueueProps) {
                     <>
                       <Badge variant="default">Consulting</Badge>
                       <Button variant="outline" onClick={() => openConsultationDialog(patient)}>
-                        Open Diagnosis
+                        Open consultation
                       </Button>
                       <Button onClick={() => openPrescription(patient)}>
                         Prescription
@@ -659,7 +764,7 @@ export function DoctorQueue({ doctorId, userRole }: DoctorQueueProps) {
                         disabled={updatingId === patient.appointmentId}
                       >
                         {updatingId === patient.appointmentId ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-                        {updatingId === patient.appointmentId ? "Completing..." : "Complete Diagnosis"}
+                        {updatingId === patient.appointmentId ? "Completing..." : "Complete visit"}
                       </Button>
                     </>
                   )}
@@ -671,7 +776,7 @@ export function DoctorQueue({ doctorId, userRole }: DoctorQueueProps) {
       )}
 
       <Dialog open={consultationOpen} onOpenChange={setConsultationOpen}>
-        <DialogContent className="max-w-2xl">
+        <DialogContent className="max-w-5xl">
           <DialogHeader>
             <DialogTitle>Consultation Notes</DialogTitle>
             <DialogDescription>
@@ -685,48 +790,61 @@ export function DoctorQueue({ doctorId, userRole }: DoctorQueueProps) {
               Loading consultation details...
             </div>
           ) : (
-            <div className="space-y-4">
-              <div className="space-y-2">
-                <Label>Chief Complaint</Label>
-                <Textarea
-                  value={consultChiefComplaint}
-                  onChange={(e) => setConsultChiefComplaint(e.target.value)}
-                  placeholder="Describe patient's main complaint"
+            <div className="grid gap-5 lg:grid-cols-[1.1fr_0.9fr]">
+              {consultationTarget ? (
+                <ClinicalInsightsCard
+                  patientId={consultationTarget.patientId}
+                  appointmentId={consultationTarget.appointmentId}
+                  title="AI Consultation Brief"
+                  description="Review the chart-ready AI brief, then apply the draft if it is useful."
+                  mode="compact"
+                  onApplyDraft={applyConsultationDraft}
                 />
-              </div>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              ) : null}
+
+              <div className="space-y-4">
                 <div className="space-y-2">
-                  <Label>Examination</Label>
+                  <Label>Chief Complaint</Label>
                   <Textarea
-                    value={consultExamination}
-                    onChange={(e) => setConsultExamination(e.target.value)}
-                    placeholder="Vitals/examination notes"
+                    value={consultChiefComplaint}
+                    onChange={(e) => setConsultChiefComplaint(e.target.value)}
+                    placeholder="Describe patient's main complaint"
+                  />
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div className="space-y-2">
+                    <Label>Examination</Label>
+                    <Textarea
+                      value={consultExamination}
+                      onChange={(e) => setConsultExamination(e.target.value)}
+                      placeholder="Vitals/examination notes"
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label>Treatment</Label>
+                    <Textarea
+                      value={consultTreatment}
+                      onChange={(e) => setConsultTreatment(e.target.value)}
+                      placeholder="Treatment plan"
+                    />
+                  </div>
+                </div>
+                <div className="space-y-2">
+                  <Label>Diagnosis / Findings *</Label>
+                  <Textarea
+                    value={consultDiagnosis}
+                    onChange={(e) => setConsultDiagnosis(e.target.value)}
+                    placeholder="Write findings and diagnosis"
                   />
                 </div>
                 <div className="space-y-2">
-                  <Label>Treatment</Label>
+                  <Label>Notes</Label>
                   <Textarea
-                    value={consultTreatment}
-                    onChange={(e) => setConsultTreatment(e.target.value)}
-                    placeholder="Treatment plan"
+                    value={consultNotes}
+                    onChange={(e) => setConsultNotes(e.target.value)}
+                    placeholder="Additional notes"
                   />
                 </div>
-              </div>
-              <div className="space-y-2">
-                <Label>Diagnosis / Findings *</Label>
-                <Textarea
-                  value={consultDiagnosis}
-                  onChange={(e) => setConsultDiagnosis(e.target.value)}
-                  placeholder="Write findings and diagnosis"
-                />
-              </div>
-              <div className="space-y-2">
-                <Label>Notes</Label>
-                <Textarea
-                  value={consultNotes}
-                  onChange={(e) => setConsultNotes(e.target.value)}
-                  placeholder="Additional notes"
-                />
               </div>
             </div>
           )}

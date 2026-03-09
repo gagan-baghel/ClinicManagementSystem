@@ -212,8 +212,8 @@ export const apiClient = new ApiClient('/api');
 export const api = {
     // Auth
     auth: {
-        login: (email: string, password: string) =>
-            apiClient.post('/auth/login', { email, password }),
+        login: (email: string, password: string, expectedRole?: 'admin' | 'doctor' | 'receptionist') =>
+            apiClient.post('/auth/login', { email, password, expectedRole }),
         logout: () => apiClient.post('/auth/logout'),
         me: () => apiClient.get('/auth/me'),
     },
@@ -315,6 +315,29 @@ export const api = {
         update: (id: string, data: any) => apiClient.patch(`/services/${id}`, data),
     },
 
+    admissions: {
+        getAll: (params?: {
+            doctorId?: string;
+            patientId?: string;
+            status?: string;
+            severity?: string;
+            search?: string;
+        }) => {
+            const query = new URLSearchParams();
+            if (params?.doctorId) query.append("doctorId", params.doctorId);
+            if (params?.patientId) query.append("patientId", params.patientId);
+            if (params?.status) query.append("status", params.status);
+            if (params?.severity) query.append("severity", params.severity);
+            if (params?.search) query.append("search", params.search);
+            const queryString = query.toString();
+            return apiClient.get(`/admissions${queryString ? `?${queryString}` : ""}`);
+        },
+        getById: (id: string) => apiClient.get(`/admissions/${id}`),
+        create: (data: any) => apiClient.post("/admissions", data),
+        update: (id: string, data: any) => apiClient.patch(`/admissions/${id}`, data),
+        addUpdate: (id: string, data: any) => apiClient.post(`/admissions/${id}/updates`, data),
+    },
+
     // Users
     users: {
         getAll: (params?: { role?: 'admin' | 'doctor' | 'receptionist'; status?: 'active' | 'inactive' }) => {
@@ -325,6 +348,17 @@ export const api = {
             return apiClient.get(`/users${queryString ? `?${queryString}` : ''}`);
         },
         update: (id: string, data: any) => apiClient.patch(`/users/${id}`, data),
+    },
+
+    ai: {
+        getPatientInsights: (data: {
+            patientId: string;
+            appointmentId?: string;
+            admissionId?: string;
+            forceRefresh?: boolean;
+        }) => apiClient.post("/ai/patient-insights", data, { timeoutMs: 30000 }),
+        getConfig: () => apiClient.get("/admin/ai-config"),
+        updateConfig: (data: any) => apiClient.patch("/admin/ai-config", data),
     },
 
     // Dashboard

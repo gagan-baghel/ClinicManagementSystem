@@ -22,12 +22,13 @@ const PROTECTED_PREFIXES = [
     '/users',
     '/queue',
     '/prescriptions',
+    '/admissions',
 ];
 
 const ROLE_ROUTES: Record<string, string[]> = {
-    admin: ['/dashboard', '/users', '/settings', '/reports', '/patients', '/add-patient', '/appointments', '/queue', '/prescriptions', '/billing'],
-    receptionist: ['/dashboard', '/patients', '/add-patient', '/appointments', '/queue', '/billing'],
-    doctor: ['/dashboard', '/queue', '/prescriptions', '/patients', '/billing', '/reports', '/appointments'],
+    admin: ['/dashboard', '/users', '/settings', '/reports', '/patients', '/add-patient', '/appointments', '/queue', '/prescriptions', '/billing', '/admissions'],
+    receptionist: ['/dashboard', '/patients', '/add-patient', '/appointments', '/queue', '/billing', '/admissions'],
+    doctor: ['/dashboard', '/queue', '/prescriptions', '/patients', '/reports', '/appointments', '/admissions'],
 };
 
 /** Allowed CORS origins — update NEXT_PUBLIC_APP_URL in your env for production */

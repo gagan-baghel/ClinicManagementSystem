@@ -4,6 +4,7 @@ import { z } from "zod";
 export const loginSchema = z.object({
   email: z.string().trim().toLowerCase().email("Invalid email address"),
   password: z.string().min(6, "Password must be at least 6 characters"),
+  expectedRole: z.enum(["admin", "doctor", "receptionist"]).optional(),
 });
 
 export const createUserSchema = z.object({
@@ -41,6 +42,50 @@ export const createPatientSchema = z.object({
 });
 
 export const updatePatientSchema = createPatientSchema.partial();
+
+export const admissionVitalsSchema = z.object({
+  bp: z.string().optional(),
+  heartRate: z.coerce.number().optional(),
+  temperature: z.coerce.number().optional(),
+  weight: z.coerce.number().optional(),
+  height: z.coerce.number().optional(),
+  spo2: z.coerce.number().optional(),
+  respiratoryRate: z.coerce.number().optional(),
+}).partial();
+
+export const createAdmissionSchema = z.object({
+  patientId: z.string().min(1, "Patient ID is required"),
+  doctorId: z.string().min(1, "Doctor ID is required"),
+  reason: z.string().trim().min(3, "Reason is required"),
+  symptoms: z.array(z.string().trim().min(1)).default([]),
+  severity: z.enum(["Critical", "Moderate", "Stable"]).default("Stable"),
+  roomNumber: z.string().trim().optional(),
+  bedNumber: z.string().trim().optional(),
+  monitoringFrequency: z.string().trim().optional(),
+  nextCheckupAt: z.string().or(z.date()).optional(),
+  followUpDate: z.string().or(z.date()).optional(),
+  scheduledProcedure: z.string().trim().optional(),
+  carePlan: z.string().trim().optional(),
+  latestHealthUpdate: z.string().trim().optional(),
+  latestDoctorNotes: z.string().trim().optional(),
+  latestTestsSummary: z.string().trim().optional(),
+  latestVitals: admissionVitalsSchema.optional(),
+});
+
+export const updateAdmissionSchema = createAdmissionSchema.partial().extend({
+  status: z.enum(["Admitted", "UnderObservation", "ReadyForDischarge", "Discharged"]).optional(),
+});
+
+export const createAdmissionUpdateSchema = z.object({
+  noteType: z.enum(["MONITORING", "STATUS", "TEST", "PROCEDURE", "FOLLOW_UP"]).default("MONITORING"),
+  summary: z.string().trim().min(3, "Update summary is required"),
+  vitals: admissionVitalsSchema.optional(),
+  severity: z.enum(["Critical", "Moderate", "Stable"]).optional(),
+  status: z.enum(["Admitted", "UnderObservation", "ReadyForDischarge", "Discharged"]).optional(),
+  scheduledProcedure: z.string().trim().optional(),
+  nextCheckupAt: z.string().or(z.date()).optional(),
+  followUpDate: z.string().or(z.date()).optional(),
+});
 
 // Appointment Validation Schemas
 export const createAppointmentSchema = z.object({
@@ -128,11 +173,28 @@ export const createAuditLogSchema = z.object({
   userAgent: z.string().optional(),
 });
 
+export const updateAiConfigSchema = z.object({
+  enabled: z.boolean().optional(),
+  model: z.string().trim().min(1).optional(),
+  apiKey: z.string().trim().optional(),
+  clearApiKey: z.boolean().optional(),
+});
+
+export const patientInsightRequestSchema = z.object({
+  patientId: z.string().min(1, "Patient ID is required"),
+  appointmentId: z.string().optional(),
+  admissionId: z.string().optional(),
+  forceRefresh: z.boolean().optional(),
+});
+
 // Type exports
 export type LoginInput = z.infer<typeof loginSchema>;
 export type CreateUserInput = z.infer<typeof createUserSchema>;
 export type CreatePatientInput = z.infer<typeof createPatientSchema>;
 export type UpdatePatientInput = z.infer<typeof updatePatientSchema>;
+export type CreateAdmissionInput = z.infer<typeof createAdmissionSchema>;
+export type UpdateAdmissionInput = z.infer<typeof updateAdmissionSchema>;
+export type CreateAdmissionUpdateInput = z.infer<typeof createAdmissionUpdateSchema>;
 export type CreateAppointmentInput = z.infer<typeof createAppointmentSchema>;
 export type UpdateAppointmentStatusInput = z.infer<typeof updateAppointmentStatusSchema>;
 export type CreateEncounterInput = z.infer<typeof createEncounterSchema>;
@@ -140,3 +202,5 @@ export type UpdateEncounterInput = z.infer<typeof updateEncounterSchema>;
 export type CreatePrescriptionInput = z.infer<typeof createPrescriptionSchema>;
 export type CreateBillInput = z.infer<typeof createBillSchema>;
 export type CreateAuditLogInput = z.infer<typeof createAuditLogSchema>;
+export type UpdateAiConfigInput = z.infer<typeof updateAiConfigSchema>;
+export type PatientInsightRequestInput = z.infer<typeof patientInsightRequestSchema>;

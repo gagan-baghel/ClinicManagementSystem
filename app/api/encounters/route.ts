@@ -3,6 +3,39 @@ import { requirePermission, getClientIp, getUserAgent } from "@/lib/rbac";
 import db from "@/lib/db";
 import { publishAppointmentRealtimeEvent } from "@/lib/realtime";
 
+const SAFE_DOCTOR_SELECT = {
+    id: true,
+    name: true,
+    email: true,
+    role: true,
+    clinicId: true,
+    isActive: true,
+} as const;
+
+function isWriteConflict(error: unknown) {
+    return Boolean(
+        error &&
+        typeof error === "object" &&
+        "code" in error &&
+        (error as { code?: string }).code === "P2034"
+    );
+}
+
+async function withWriteConflictRetry<T>(operation: () => Promise<T>, retries = 2): Promise<T> {
+    for (let attempt = 0; attempt <= retries; attempt += 1) {
+        try {
+            return await operation();
+        } catch (error) {
+            if (!isWriteConflict(error) || attempt === retries) {
+                throw error;
+            }
+            await new Promise((resolve) => setTimeout(resolve, 120 * (attempt + 1)));
+        }
+    }
+
+    throw new Error("Encounter transaction failed after retries");
+}
+
 export async function GET(request: NextRequest) {
     const authResult = await requirePermission(request, "encounters:read");
     if (!authResult.authorized) {
@@ -22,7 +55,9 @@ export async function GET(request: NextRequest) {
             where,
             include: {
                 patient: true,
-                doctor: true,
+                doctor: {
+                    select: SAFE_DOCTOR_SELECT,
+                },
                 appointment: true,
                 prescription: {
                     include: {
@@ -110,59 +145,60 @@ export async function POST(request: NextRequest) {
         }
 
         // Create encounter in a transaction
-        const encounter = await db.$transaction(async (tx) => {
-            // Create the encounter
-            const newEncounter = await tx.encounter.create({
-                data: {
-                    appointmentId,
-                    patientId,
-                    doctorId: appointment.doctorId,
-                    chiefComplaint,
-                    vitalSigns: vitalSigns || {},
-                    examination,
-                    diagnosis,
-                    treatment,
-                    notes,
-                    status: "InProgress"
-                },
-                include: {
-                    patient: true,
-                    doctor: true,
-                    appointment: true
-                }
-            });
-
-            // Update appointment status to InProgress
-            await tx.appointment.update({
-                where: { id: appointmentId },
-                data: {
-                    status: "InProgress",
-                    startedAt: new Date(),
-                    checkInTime: appointment.checkInTime || new Date(),
-                }
-            });
-
-            if (appointment.status !== "InProgress") {
-                await tx.appointmentStatusTransition.create({
+        const encounter = await withWriteConflictRetry(() =>
+            db.$transaction(async (tx) => {
+                const newEncounter = await tx.encounter.create({
                     data: {
                         appointmentId,
-                        fromStatus: appointment.status,
-                        toStatus: "InProgress",
-                        reason: "Consultation started from encounter",
-                        actorId: authResult.user.id,
-                        actorRole: authResult.user.role,
+                        patientId,
+                        doctorId: appointment.doctorId,
+                        chiefComplaint,
+                        vitalSigns: vitalSigns || {},
+                        examination,
+                        diagnosis,
+                        treatment,
+                        notes,
+                        status: "InProgress"
                     },
+                    include: {
+                        patient: true,
+                        doctor: {
+                            select: SAFE_DOCTOR_SELECT,
+                        },
+                        appointment: true
+                    }
                 });
-            }
 
-            // Update patient's last visit
-            await tx.patient.update({
-                where: { id: patientId },
-                data: { lastVisit: new Date() }
-            });
+                await tx.appointment.update({
+                    where: { id: appointmentId },
+                    data: {
+                        status: "InProgress",
+                        startedAt: new Date(),
+                        checkInTime: appointment.checkInTime || new Date(),
+                    }
+                });
 
-            return newEncounter;
-        });
+                if (appointment.status !== "InProgress") {
+                    await tx.appointmentStatusTransition.create({
+                        data: {
+                            appointmentId,
+                            fromStatus: appointment.status,
+                            toStatus: "InProgress",
+                            reason: "Consultation started from encounter",
+                            actorId: authResult.user.id,
+                            actorRole: authResult.user.role,
+                        },
+                    });
+                }
+
+                await tx.patient.update({
+                    where: { id: patientId },
+                    data: { lastVisit: new Date() }
+                });
+
+                return newEncounter;
+            })
+        );
 
         // Create audit log
         try {

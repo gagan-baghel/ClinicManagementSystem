@@ -13,15 +13,73 @@ import { BrandBadge } from "@/components/layout/brand-badge"
 import { brandConfig } from "@/config/brand"
 
 interface LoginFormProps {
-  onLogin: (email: string, password: string) => Promise<void>
+  onLogin: (email: string, password: string, expectedRole?: "admin" | "doctor" | "receptionist") => Promise<void>
+  mode?: "staff" | "admin"
+  title?: string
+  description?: string
+  footerLink?: {
+    href: string
+    label: string
+    prefix?: string
+  }
 }
 
-export function LoginForm({ onLogin }: LoginFormProps) {
+type StaffRole = "doctor" | "receptionist"
+const STAFF_ROLE_COPY: Record<StaffRole, { label: string; summary: string; helper: string }> = {
+  doctor: {
+    label: "Doctor",
+    summary: "History view, consultations, prescriptions, admitted patients, and clinical follow-up.",
+    helper: "Use your assigned doctor email and password.",
+  },
+  receptionist: {
+    label: "Front Desk",
+    summary: "Patient intake, appointments, queue movement, admissions, and billing collection.",
+    helper: "Use your front-desk account credentials.",
+  },
+}
+
+const TEST_CREDENTIALS = {
+  admin: {
+    email: "admin.e2e@mediflow.local",
+    password: "AdminE2E123",
+  },
+  doctor: {
+    email: "doctor.e2e@mediflow.local",
+    password: "DoctorE2E123",
+  },
+  receptionist: {
+    email: "reception.e2e@mediflow.local",
+    password: "ReceptionE2E123",
+  },
+} as const
+
+export function LoginForm({
+  onLogin,
+  mode = "staff",
+  title,
+  description,
+  footerLink,
+}: LoginFormProps) {
   const [email, setEmail] = useState("")
   const [password, setPassword] = useState("")
   const [error, setError] = useState("")
   const [isLoading, setIsLoading] = useState(false)
   const [showPassword, setShowPassword] = useState(false)
+  const [selectedRole, setSelectedRole] = useState<StaffRole>("doctor")
+
+  const selectRole = (role: StaffRole) => {
+    setSelectedRole(role)
+    setError("")
+  }
+
+  const autofillCredentials = (role: "admin" | StaffRole) => {
+    if (role !== "admin") {
+      setSelectedRole(role)
+    }
+    setEmail(TEST_CREDENTIALS[role].email)
+    setPassword(TEST_CREDENTIALS[role].password)
+    setError("")
+  }
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -33,7 +91,7 @@ export function LoginForm({ onLogin }: LoginFormProps) {
     setIsLoading(true)
 
     try {
-      await onLogin(email, password)
+      await onLogin(email, password, mode === "admin" ? "admin" : selectedRole)
     } catch (err: any) {
       setError(err.message || "Login failed. Please check your credentials.")
     } finally {
@@ -49,25 +107,60 @@ export function LoginForm({ onLogin }: LoginFormProps) {
         <section className="med-shell hidden p-8 lg:block">
           <div className="inline-flex items-center gap-2 rounded-full bg-primary/10 px-3 py-1 text-xs font-semibold text-primary">
             <BrandBadge compact iconSize="sm" className="gap-0" />
-            Unified Clinic Workspace
+            {mode === "admin" ? "Admin Access" : "Unified Clinic Workspace"}
           </div>
           <h1 className="mt-5 text-4xl font-bold text-foreground">
-            Clinical operations with reception, queue, consultation, and billing in one workflow.
+            {mode === "admin"
+              ? "Administrative control for users, services, reporting, and system setup."
+              : "Clinical operations with reception, queue, consultation, and billing in one workflow."}
           </h1>
           <p className="mt-4 max-w-xl text-sm text-muted-foreground">
-            Built for day-to-day hospital and clinic teams with real-time status movement from front desk to doctor and
-            discharge.
+            {mode === "admin"
+              ? "Create the first admin here, then sign in as admin and create doctor and front-desk accounts from Users."
+              : "Staff sign-in works only after an admin has created the doctor and front-desk accounts in the admin workspace."}
           </p>
-          <div className="mt-8 grid gap-3 sm:grid-cols-2">
-            <div className="rounded-xl border border-primary/15 bg-primary/5 p-4 dark:border-blue-400/30 dark:bg-blue-500/10">
-              <p className="text-xs font-semibold uppercase tracking-wide text-primary dark:text-blue-200">Front Desk</p>
-              <p className="mt-1 text-sm text-foreground">Patient intake, scheduling, queue handoff, billing collection.</p>
+          {mode === "staff" ? (
+            <div className="mt-8 grid gap-3 sm:grid-cols-2">
+              {(["doctor", "receptionist"] as StaffRole[]).map((role) => {
+                const active = selectedRole === role
+                const account = STAFF_ROLE_COPY[role]
+                return (
+                  <button
+                    key={role}
+                    type="button"
+                    onClick={() => selectRole(role)}
+                    className={`rounded-xl border p-4 text-left transition ${
+                      active
+                        ? "border-primary/40 bg-primary/10 shadow-sm dark:border-blue-300/40 dark:bg-blue-500/15"
+                        : "border-border/60 bg-background/70 hover:border-primary/20 hover:bg-primary/5"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-3">
+                      <p className="text-xs font-semibold uppercase tracking-wide text-primary dark:text-blue-200">
+                        {account.label}
+                      </p>
+                      <span
+                        className={`h-4 w-4 rounded-full border ${
+                          active ? "border-primary bg-primary" : "border-muted-foreground/40"
+                        }`}
+                      />
+                    </div>
+                    <p className="mt-2 text-sm text-foreground">{account.summary}</p>
+                    <p className="mt-3 text-xs text-muted-foreground">
+                      {account.helper}
+                    </p>
+                  </button>
+                )
+              })}
             </div>
-            <div className="rounded-xl border border-sky-200/80 bg-sky-50/85 p-4 dark:border-sky-400/35 dark:bg-sky-950/45">
-              <p className="text-xs font-semibold uppercase tracking-wide text-sky-700 dark:text-sky-200">Doctor Desk</p>
-              <p className="mt-1 text-sm text-foreground">History view, diagnosis capture, prescriptions, completion flow.</p>
+          ) : (
+            <div className="mt-8 rounded-xl border border-primary/15 bg-primary/5 p-4 dark:border-blue-400/30 dark:bg-blue-500/10">
+              <p className="text-xs font-semibold uppercase tracking-wide text-primary dark:text-blue-200">Admin Route</p>
+              <p className="mt-1 text-sm text-foreground">
+                Use this route to bootstrap the first admin, sign in as admin, and then create doctor and front-desk accounts from the Users section.
+              </p>
             </div>
-          </div>
+          )}
         </section>
 
         <Card className="med-shell border-white/65 dark:border-slate-700/70">
@@ -75,11 +168,65 @@ export function LoginForm({ onLogin }: LoginFormProps) {
             <div className="mb-3 flex justify-center">
               <BrandBadge compact iconSize="lg" />
             </div>
-            <CardTitle className="text-2xl font-bold">{brandConfig.portalTitle}</CardTitle>
-            <CardDescription>Sign in to continue to your role dashboard</CardDescription>
+            <CardTitle className="text-2xl font-bold">{title || brandConfig.portalTitle}</CardTitle>
+            <CardDescription>{description || "Sign in to continue to your role dashboard"}</CardDescription>
           </CardHeader>
           <CardContent>
+            {mode === "staff" ? (
+              <div className="mb-5 space-y-2 lg:hidden">
+                <Label>Choose login</Label>
+                <div className="grid grid-cols-2 gap-2">
+                  {(["doctor", "receptionist"] as StaffRole[]).map((role) => {
+                    const active = selectedRole === role
+                    return (
+                      <Button
+                        key={role}
+                        type="button"
+                        variant={active ? "default" : "outline"}
+                        onClick={() => selectRole(role)}
+                      >
+                        {STAFF_ROLE_COPY[role].label}
+                      </Button>
+                    )
+                  })}
+                </div>
+                <p className="text-xs text-muted-foreground">{STAFF_ROLE_COPY[selectedRole].helper}</p>
+                <div className="rounded-xl border border-border/60 bg-muted/35 px-3 py-2 text-xs text-muted-foreground">
+                  Admin creates staff accounts first. This screen is only for doctor and front-desk sign-in after setup.
+                </div>
+              </div>
+            ) : null}
+
             <form onSubmit={handleSubmit} className="space-y-5" noValidate>
+              <div className="space-y-2">
+                <div className="rounded-xl border border-dashed border-primary/25 bg-primary/5 px-3 py-3 text-xs dark:border-blue-400/30 dark:bg-blue-500/10">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <p className="font-semibold text-primary dark:text-blue-100">Local test autofill</p>
+                      <p className="mt-1 text-muted-foreground">
+                        Use these buttons to fill the E2E credentials created in your local database.
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {mode === "admin" ? (
+                        <Button type="button" variant="outline" size="sm" onClick={() => autofillCredentials("admin")}>
+                          Autofill admin
+                        </Button>
+                      ) : (
+                        <>
+                          <Button type="button" variant="outline" size="sm" onClick={() => autofillCredentials("doctor")}>
+                            Autofill doctor
+                          </Button>
+                          <Button type="button" variant="outline" size="sm" onClick={() => autofillCredentials("receptionist")}>
+                            Autofill front desk
+                          </Button>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
               {error && (
                 <Alert variant="destructive">
                   <AlertCircle className="h-4 w-4" />
@@ -88,11 +235,20 @@ export function LoginForm({ onLogin }: LoginFormProps) {
               )}
 
               <div className="space-y-2">
+                {mode === "staff" ? (
+                  <div className="rounded-xl border border-primary/15 bg-primary/5 px-3 py-2 text-xs text-primary dark:border-blue-400/30 dark:bg-blue-500/10 dark:text-blue-100">
+                    Signing in as <span className="font-semibold">{STAFF_ROLE_COPY[selectedRole].label}</span>
+                  </div>
+                ) : (
+                  <div className="rounded-xl border border-primary/15 bg-primary/5 px-3 py-2 text-xs text-primary dark:border-blue-400/30 dark:bg-blue-500/10 dark:text-blue-100">
+                    Admin-only login route. Bootstrap the first admin here, then create staff accounts from Users.
+                  </div>
+                )}
                 <Label htmlFor="email">Email</Label>
                 <Input
                   id="email"
                   type="email"
-                  placeholder="Enter your email"
+                  placeholder={mode === "staff" ? `${STAFF_ROLE_COPY[selectedRole].label} email` : "Admin email"}
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   autoComplete="email"
@@ -130,10 +286,21 @@ export function LoginForm({ onLogin }: LoginFormProps) {
             </form>
             <div className="mt-6 border-t border-border/70 pt-6">
               <p className="text-xs text-center text-muted-foreground">
-                No admin yet?{" "}
-                <Link href="/makeadmin" className="underline underline-offset-4">
-                  Create admin
-                </Link>
+                {footerLink ? (
+                  <>
+                    {footerLink.prefix ? `${footerLink.prefix} ` : ""}
+                    <Link href={footerLink.href} className="underline underline-offset-4">
+                      {footerLink.label}
+                    </Link>
+                  </>
+                ) : mode === "staff" ? (
+                  <>
+                    Need to create the first admin or manage staff?{" "}
+                    <Link href="/admin/login" className="underline underline-offset-4">
+                      Admin login
+                    </Link>
+                  </>
+                ) : null}
               </p>
             </div>
           </CardContent>

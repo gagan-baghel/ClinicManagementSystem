@@ -13,6 +13,9 @@ async function main() {
     await prisma.encounter.deleteMany()
     await prisma.billItem.deleteMany()
     await prisma.bill.deleteMany()
+    await prisma.admissionUpdate.deleteMany()
+    await prisma.admission.deleteMany()
+    await prisma.aiConfig.deleteMany()
     await prisma.appointment.deleteMany()
     await prisma.patient.deleteMany()
     await prisma.auditLog.deleteMany()
@@ -243,6 +246,72 @@ async function main() {
     })
 
     console.log('Created encounter and prescription')
+
+    console.log('Creating admissions...')
+    const admission1 = await prisma.admission.create({
+        data: {
+            patientId: patient2.id,
+            doctorId: doctor.id,
+            admittedById: receptionist.id,
+            clinicId: 'clinic_1',
+            status: 'UnderObservation',
+            severity: 'Moderate',
+            reason: 'Persistent fever, headache, and dehydration risk',
+            symptoms: ['Fever', 'Headache', 'Fatigue', 'Reduced oral intake'],
+            roomNumber: '201',
+            bedNumber: 'B',
+            monitoringFrequency: 'Every 4 hours',
+            nextCheckupAt: new Date(today.getTime() + 12 * 60 * 60 * 1000),
+            followUpDate: new Date(today.getTime() + 2 * 24 * 60 * 60 * 1000),
+            scheduledProcedure: 'CBC and hydration review',
+            carePlan: 'Observe temperature trend, maintain fluids, review test response.',
+            latestHealthUpdate: 'Patient remains febrile but stable. Monitoring intake and headache severity.',
+            latestDoctorNotes: 'Reassess if fever persists after hydration and initial medication.',
+            latestTestsSummary: 'Pending CBC and inflammatory markers.',
+            latestVitals: {
+                bp: '110/70',
+                heartRate: 96,
+                temperature: 100.8,
+                spo2: 98
+            }
+        }
+    })
+
+    await prisma.admissionUpdate.createMany({
+        data: [
+            {
+                admissionId: admission1.id,
+                authorId: receptionist.id,
+                authorRole: 'receptionist',
+                noteType: 'MONITORING',
+                summary: 'Initial admission completed. Baseline vitals entered and patient placed under observation.',
+                vitals: {
+                    bp: '110/70',
+                    heartRate: 96,
+                    temperature: 100.8,
+                    spo2: 98
+                },
+                status: 'Admitted',
+                severity: 'Moderate',
+                createdAt: new Date(today.getTime() + 10.25 * 60 * 60 * 1000)
+            },
+            {
+                admissionId: admission1.id,
+                authorId: doctor.id,
+                authorRole: 'doctor',
+                noteType: 'FOLLOW_UP',
+                summary: 'Continue hydration and monitor for worsening headache or sustained fever above 101F.',
+                scheduledProcedure: 'CBC and hydration review',
+                status: 'UnderObservation',
+                severity: 'Moderate',
+                nextCheckupAt: new Date(today.getTime() + 12 * 60 * 60 * 1000),
+                followUpDate: new Date(today.getTime() + 2 * 24 * 60 * 60 * 1000),
+                createdAt: new Date(today.getTime() + 11 * 60 * 60 * 1000)
+            }
+        ]
+    })
+
+    console.log('Created admissions')
 
     // Create Bills
     console.log('Creating bills...')

@@ -8,7 +8,11 @@ import { ROLE_ROUTES } from "@/config/roles";
 interface AuthContextType {
     user: User | null;
     isLoading: boolean;
-    loginWithCredentials: (email: string, password: string) => Promise<void>;
+    loginWithCredentials: (
+        email: string,
+        password: string,
+        expectedRole?: "admin" | "doctor" | "receptionist"
+    ) => Promise<void>;
     logout: () => void;
 }
 
@@ -56,14 +60,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         checkSession();
     }, []);
 
-    const loginWithCredentials = async (email: string, password: string) => {
+    const loginWithCredentials = async (
+        email: string,
+        password: string,
+        expectedRole?: "admin" | "doctor" | "receptionist"
+    ) => {
         try {
             const controller = new AbortController();
             const timeout = setTimeout(() => controller.abort(), 15000);
             const res = await fetch("/api/auth/login", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ email, password }),
+                body: JSON.stringify({ email, password, expectedRole }),
                 credentials: "include",
                 signal: controller.signal,
             });
@@ -81,6 +89,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                 }
                 if (res.status === 401) {
                     throw new Error(error.error || "Invalid email or password.");
+                }
+                if (res.status === 403) {
+                    throw new Error(error.error || "This account cannot use the selected login route.");
                 }
                 throw new Error(error.error || "Login failed");
             }
@@ -110,7 +121,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     useEffect(() => {
         if (isLoading) return;
 
-        const isPublicRoute = pathname === "/" || pathname === "/makeadmin";
+        const isPublicRoute =
+            pathname === "/" ||
+            pathname === "/makeadmin" ||
+            pathname === "/admin/login";
         const isAuthRoute = pathname === "/"; // Login page
 
         if (!user && !isPublicRoute) {

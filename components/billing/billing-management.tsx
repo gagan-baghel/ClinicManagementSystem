@@ -92,7 +92,7 @@ export function BillingManagement() {
   const [paidAmount, setPaidAmount] = useState("0")
   const [editingBill, setEditingBill] = useState<BillRow | null>(null)
   const [editPaymentMethod, setEditPaymentMethod] = useState("Cash")
-  const [editPaidAmount, setEditPaidAmount] = useState("0")
+  const [editCollectAmount, setEditCollectAmount] = useState("0")
   const [editTax, setEditTax] = useState("0")
   const [editDiscount, setEditDiscount] = useState("0")
   const [editCommonCharge, setEditCommonCharge] = useState("")
@@ -174,6 +174,10 @@ export function BillingManagement() {
     if (!editingBill) return 0
     return editingBill.subtotal + extraItemsTotal + Number(editTax || 0) - Number(editDiscount || 0)
   }, [editingBill, extraItemsTotal, editTax, editDiscount])
+  const currentPaidAmount = editingBill?.paidAmount || 0
+  const collectNowAmount = Number(editCollectAmount || 0)
+  const nextPaidTotal = Math.max(0, currentPaidAmount + (Number.isFinite(collectNowAmount) ? collectNowAmount : 0))
+  const projectedBalanceAfterCollection = Math.max(0, projectedTotal - nextPaidTotal)
 
   const addServiceItem = () => {
     const service = services.find((s) => s.id === selectedServiceId)
@@ -245,7 +249,7 @@ export function BillingManagement() {
   const openPaymentDialog = (bill: BillRow) => {
     setEditingBill(bill)
     setEditPaymentMethod(bill.paymentMethod || "Cash")
-    setEditPaidAmount(String(bill.paidAmount || 0))
+    setEditCollectAmount(String(Math.max(0, bill.balanceAmount || 0)))
     setEditTax(String(bill.tax || 0))
     setEditDiscount(String(bill.discount || 0))
     setEditCommonCharge("")
@@ -257,12 +261,43 @@ export function BillingManagement() {
 
   const updateBillPayment = async () => {
     if (!editingBill) return
-    const nextPaidAmount = Number(editPaidAmount || 0)
+    const structuralChanges =
+      extraItems.length > 0 ||
+      Number(editTax || 0) !== Number(editingBill.tax || 0) ||
+      Number(editDiscount || 0) !== Number(editingBill.discount || 0)
+    const normalizedCollectAmount = Number(editCollectAmount || 0)
+
+    if (!Number.isFinite(normalizedCollectAmount) || normalizedCollectAmount < 0) {
+      toast({
+        title: "Invalid collection amount",
+        description: "Enter a valid amount collected in this payment.",
+        variant: "destructive",
+      })
+      return
+    }
+
+    if (normalizedCollectAmount === 0 && !structuralChanges) {
+      toast({
+        title: "Nothing to save",
+        description: "Enter the amount collected now or update the bill details.",
+        variant: "destructive",
+      })
+      return
+    }
+
+    if (nextPaidTotal - projectedTotal > 0.01) {
+      toast({
+        title: "Collection exceeds balance",
+        description: "Amount collected now cannot exceed the remaining bill balance.",
+        variant: "destructive",
+      })
+      return
+    }
 
     setSaving(true)
     const response = await api.billing.update(editingBill.id, {
       paymentMethod: editPaymentMethod,
-      paidAmount: nextPaidAmount,
+      paidAmount: nextPaidTotal,
       tax: Number(editTax || 0),
       discount: Number(editDiscount || 0),
       addItems: extraItems,
@@ -279,8 +314,11 @@ export function BillingManagement() {
     }
 
     toast({
-      title: "Bill updated",
-      description: "Payment details saved successfully.",
+      title: normalizedCollectAmount > 0 ? "Payment collected" : "Bill updated",
+      description:
+        normalizedCollectAmount > 0
+          ? `Collected ${formatCurrency(normalizedCollectAmount)}. Remaining balance: ${formatCurrency(Math.max(0, projectedTotal - nextPaidTotal))}.`
+          : "Bill details saved successfully.",
     })
     setEditOpen(false)
     setEditingBill(null)
@@ -481,14 +519,27 @@ export function BillingManagement() {
               </div>
 
               <div className="space-y-1">
-                <Label>Paid Amount (total)</Label>
+                <div className="flex items-center justify-between gap-2">
+                  <Label>Collect now</Label>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setEditCollectAmount(String(Math.max(0, projectedTotal - currentPaidAmount)))}
+                  >
+                    Collect full balance
+                  </Button>
+                </div>
                 <Input
                   type="number"
                   min={0}
-                  max={projectedTotal}
-                  value={editPaidAmount}
-                  onChange={(e) => setEditPaidAmount(e.target.value)}
+                  max={Math.max(0, projectedTotal - currentPaidAmount)}
+                  value={editCollectAmount}
+                  onChange={(e) => setEditCollectAmount(e.target.value)}
                 />
+                <p className="text-xs text-muted-foreground">
+                  Enter only the amount being collected in this transaction, not the lifetime total already paid.
+                </p>
               </div>
 
               <div className="grid grid-cols-2 gap-3">
@@ -562,10 +613,13 @@ export function BillingManagement() {
                 <div className="flex justify-between"><span>Base Subtotal</span><span>{formatCurrency(editingBill.subtotal)}</span></div>
                 <div className="flex justify-between"><span>Extra Charges</span><span>{formatCurrency(extraItemsTotal)}</span></div>
                 <div className="flex justify-between font-medium"><span>Projected Total</span><span>{formatCurrency(projectedTotal)}</span></div>
+                <div className="flex justify-between"><span>Collecting Now</span><span>{formatCurrency(Math.max(0, collectNowAmount || 0))}</span></div>
+                <div className="flex justify-between"><span>Paid After Save</span><span>{formatCurrency(nextPaidTotal)}</span></div>
+                <div className="flex justify-between font-medium"><span>Balance After Save</span><span>{formatCurrency(projectedBalanceAfterCollection)}</span></div>
               </div>
 
               <Button onClick={updateBillPayment} disabled={saving || isReadOnly} className="w-full">
-                {saving ? "Saving..." : "Save Payment"}
+                {saving ? "Saving..." : "Collect Payment"}
               </Button>
             </div>
           )}

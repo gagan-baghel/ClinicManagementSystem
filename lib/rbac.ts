@@ -6,6 +6,8 @@ import db from "./db";
 type Permission =
   | "patients:read"
   | "patients:write"
+  | "admissions:read"
+  | "admissions:write"
   | "appointments:read"
   | "appointments:write"
   | "appointments:checkin"
@@ -27,6 +29,8 @@ const ROLE_PERMISSIONS: Record<string, Permission[]> = {
   admin: [
     "patients:read",
     "patients:write",
+    "admissions:read",
+    "admissions:write",
     "appointments:read",
     "appointments:write",
     "appointments:checkin",
@@ -45,6 +49,8 @@ const ROLE_PERMISSIONS: Record<string, Permission[]> = {
   ],
   doctor: [
     "patients:read",
+    "admissions:read",
+    "admissions:write",
     "appointments:read",
     "appointments:write",
     "services:read",
@@ -58,6 +64,8 @@ const ROLE_PERMISSIONS: Record<string, Permission[]> = {
   receptionist: [
     "patients:read",
     "patients:write",
+    "admissions:read",
+    "admissions:write",
     "appointments:read",
     "appointments:write",
     "appointments:checkin",

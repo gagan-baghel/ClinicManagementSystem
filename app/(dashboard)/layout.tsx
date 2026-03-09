@@ -42,10 +42,10 @@ export default function DashboardLayout({
   const roleItems = MENU_ITEMS[user.role]
   const preferredMobileIds =
     user.role === "doctor"
-      ? ["dashboard", "queue", "patients", "prescriptions", "billing"]
+      ? ["dashboard", "queue", "patients", "prescriptions", "admissions"]
       : user.role === "receptionist"
-        ? ["dashboard", "appointments", "patients", "billing", "queue"]
-        : ["dashboard", "appointments", "patients", "reports", "settings"]
+        ? ["dashboard", "appointments", "queue", "admissions", "billing"]
+        : ["dashboard", "appointments", "patients", "users", "settings"]
 
   const mobileNavItems = preferredMobileIds
     .map((id) => roleItems.find((item) => item.id === id))
@@ -129,12 +129,12 @@ export default function DashboardLayout({
                 key={item.id}
                 href={item.href}
                 className={cn(
-                  "flex min-h-14 flex-col items-center justify-center rounded-xl px-1 text-[11px] font-semibold transition-colors",
+                  "flex min-h-14 flex-col items-center justify-center rounded-xl px-1 text-[11px] font-semibold leading-tight transition-colors",
                   active ? "bg-blue-500/20 text-blue-300" : "text-slate-400 hover:text-slate-100",
                 )}
               >
                 <item.icon className="mb-1 h-4 w-4" />
-                <span className="truncate">{item.label.split(" ")[0]}</span>
+                <span className="text-center">{item.shortLabel}</span>
               </Link>
             )
           })}

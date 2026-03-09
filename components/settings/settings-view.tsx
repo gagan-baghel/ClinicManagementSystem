@@ -16,6 +16,7 @@ import { useToast } from "@/hooks/use-toast"
 import { CreateUserDialog } from "@/components/users/create-user-dialog"
 import { useAuth } from "@/contexts/AuthContext"
 import { formatCurrency } from "@/lib/utils"
+import { AiConfigurationPanel } from "@/components/settings/ai-configuration-panel"
 
 interface PlatformUser {
   id: string
@@ -283,6 +284,7 @@ export function SettingsView() {
         <TabsList>
           <TabsTrigger value="users">Users</TabsTrigger>
           <TabsTrigger value="services">Services</TabsTrigger>
+          <TabsTrigger value="ai">AI Assistant</TabsTrigger>
         </TabsList>
 
         <TabsContent value="users">
@@ -450,6 +452,10 @@ export function SettingsView() {
               )}
             </CardContent>
           </Card>
+        </TabsContent>
+
+        <TabsContent value="ai">
+          <AiConfigurationPanel />
         </TabsContent>
       </Tabs>
     </div>

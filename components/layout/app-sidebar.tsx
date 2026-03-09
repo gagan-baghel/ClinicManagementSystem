@@ -26,6 +26,16 @@ export function AppSidebar({ user, activeView, onLogout, isMobile, isOpen, onClo
   const pathname = usePathname()
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false)
   const items = MENU_ITEMS[user.role]
+  const sections = items.reduce<Array<{ title: string; items: typeof items }>>((acc, item) => {
+    const existing = acc.find((section) => section.title === item.section)
+    if (existing) {
+      existing.items.push(item)
+      return acc
+    }
+
+    acc.push({ title: item.section, items: [item] })
+    return acc
+  }, [])
 
   const isActive = (href: string) => {
     if (href === "/dashboard") {
@@ -72,24 +82,28 @@ export function AppSidebar({ user, activeView, onLogout, isMobile, isOpen, onClo
 
       {/* Navigation Menu */}
       <nav className="flex-1 p-4">
-        <div className="space-y-1">
-          <p className="mb-3 text-xs font-medium uppercase tracking-wider text-sidebar-foreground/70">Navigation</p>
-          {items.map((item) => (
-            <Link
-              key={item.id}
-              href={item.href}
-              onClick={handleLinkClick}
-              className={cn(
-                "block w-full",
-                "flex items-center gap-3 px-3 py-2 text-sm font-medium rounded-lg transition-colors cursor-pointer",
-                isActive(item.href)
-                  ? "border border-white/35 bg-white/20 text-white shadow-sm"
-                  : "text-sidebar-foreground/85 hover:bg-white/10 hover:text-white",
-              )}
-            >
-              <item.icon className="h-4 w-4" />
-              <span>{item.label}</span>
-            </Link>
+        <div className="space-y-5">
+          {sections.map((section) => (
+            <div key={section.title} className="space-y-1">
+              <p className="mb-3 text-xs font-medium uppercase tracking-wider text-sidebar-foreground/70">{section.title}</p>
+              {section.items.map((item) => (
+                <Link
+                  key={item.id}
+                  href={item.href}
+                  onClick={handleLinkClick}
+                  className={cn(
+                    "block w-full",
+                    "flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors cursor-pointer",
+                    isActive(item.href)
+                      ? "border border-white/35 bg-white/20 text-white shadow-sm"
+                      : "text-sidebar-foreground/85 hover:bg-white/10 hover:text-white",
+                  )}
+                >
+                  <item.icon className="h-4 w-4" />
+                  <span>{item.label}</span>
+                </Link>
+              ))}
+            </div>
           ))}
         </div>
       </nav>

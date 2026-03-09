@@ -13,7 +13,7 @@ export async function POST(request: NextRequest) {
             return validation.response;
         }
 
-        const { email, password } = validation.data;
+        const { email, password, expectedRole } = validation.data;
         const normalizedEmail = email.trim().toLowerCase();
 
         // Find user by email
@@ -32,6 +32,18 @@ export async function POST(request: NextRequest) {
         if (!user.isActive) {
             return NextResponse.json(
                 { error: "Account is deactivated. Please contact administrator." },
+                { status: 403 }
+            );
+        }
+
+        if (expectedRole && user.role !== expectedRole) {
+            const errorMessage =
+                expectedRole === "admin"
+                    ? "This route accepts admin accounts only. Use the staff login for doctor or front-desk access."
+                    : `This sign-in is for ${expectedRole === "receptionist" ? "front desk" : expectedRole} accounts only.`;
+
+            return NextResponse.json(
+                { error: errorMessage },
                 { status: 403 }
             );
         }

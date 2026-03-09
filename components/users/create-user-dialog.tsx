@@ -117,13 +117,13 @@ export function CreateUserDialog({ onUserCreated }: CreateUserDialogProps) {
     return (
         <Dialog open={open} onOpenChange={setOpen}>
             <DialogTrigger asChild>
-                <Button>Create New User</Button>
+                <Button>Create Staff Account</Button>
             </DialogTrigger>
             <DialogContent className="sm:max-w-[500px]">
                 <DialogHeader>
-                    <DialogTitle>Create New User</DialogTitle>
+                    <DialogTitle>Create Staff Account</DialogTitle>
                     <DialogDescription>
-                        Add a new doctor or receptionist to the system.
+                        Add a doctor or receptionist account that can sign in from the main staff login screen.
                     </DialogDescription>
                 </DialogHeader>
                 <form onSubmit={handleSubmit} noValidate>

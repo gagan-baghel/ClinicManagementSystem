@@ -1,287 +1,489 @@
-# 🏥 MediFlow - Clinic Management System
+# MediFlow Clinic Management System
 
-![MediFlow App Screenshot](/public/appScreenshot.png)
+![MediFlow screenshot](public/appScreenshot.png)
 
+MediFlow is a role-based clinic operations platform built with Next.js App Router, TypeScript, Prisma, MongoDB, Tailwind CSS, and shadcn/ui. It covers the front-desk to consultation to billing workflow for small clinics and multi-user teams.
 
-## 🏥 Project Overview
-MediFlow is a modern, comprehensive Clinic Management System designed to streamline healthcare operations. It supports role-based access for **Doctors** and **Receptionists**, facilitating efficient patient management, appointment scheduling, billing, and clinical analytics.
+This README is a current-state guide based on the checked-in codebase as of March 9, 2026.
 
-The application is built with **Next.js 14**, **TypeScript**, **Tailwind CSS**, and **Shadcn UI**, offering a responsive and accessible user interface.
+## Table of Contents
 
-## 🚀 Getting Started (For Beginners)
+- [Overview](#overview)
+- [What the App Does](#what-the-app-does)
+- [Roles and Access](#roles-and-access)
+- [End-to-End Workflow](#end-to-end-workflow)
+- [Tech Stack](#tech-stack)
+- [Project Structure](#project-structure)
+- [Getting Started](#getting-started)
+- [Environment Variables](#environment-variables)
+- [Database Setup](#database-setup)
+- [Seed Data and Demo Credentials](#seed-data-and-demo-credentials)
+- [Available Scripts](#available-scripts)
+- [Application Routes](#application-routes)
+- [API Overview](#api-overview)
+- [Data Model](#data-model)
+- [Authentication and Security](#authentication-and-security)
+- [Realtime Behavior](#realtime-behavior)
+- [Deployment Notes](#deployment-notes)
+- [Known Constraints](#known-constraints)
+- [Troubleshooting](#troubleshooting)
+
+## Overview
+
+MediFlow is designed for three runtime roles:
+
+- `admin`
+- `doctor`
+- `receptionist`
+
+The application currently supports:
+
+- Patient registration and profile management
+- Appointment booking and queue transitions
+- Clinical encounters and prescription authoring
+- Billing, checkout, payment collection, voids, and refunds
+- Reports and operational dashboards
+- User and service management for admins
+
+## What the App Does
+
+### Reception and Front Desk
+
+- Register new patients
+- Search and update patient records
+- Schedule appointments
+- Move patients into queue
+- Create bills and collect payments
+
+### Doctor Workflow
+
+- View queue and daily appointments
+- Start consultations
+- Record encounters
+- Create prescriptions
+- Complete appointments and hand off to billing
+- Review reports and patient history
+
+### Admin Workflow
+
+- Everything receptionist and doctor roles can do, plus:
+- Create the initial admin account through `/makeadmin`
+- Manage users
+- Manage services
+- Access settings and reports
+
+## Roles and Access
+
+### Receptionist
+
+- `/dashboard`
+- `/patients`
+- `/add-patient`
+- `/appointments`
+- `/queue`
+- `/billing`
+
+### Doctor
+
+- `/dashboard`
+- `/appointments`
+- `/queue`
+- `/patients`
+- `/prescriptions`
+- `/billing`
+- `/reports`
+
+### Admin
+
+- `/dashboard`
+- `/appointments`
+- `/queue`
+- `/patients`
+- `/add-patient`
+- `/billing`
+- `/reports`
+- `/settings`
+- `/users`
+- `/prescriptions`
+
+Notes:
+
+- Route access is enforced in both `middleware.ts` and the client auth context.
+- Doctors can access the billing screen, but billing write operations are still permission-restricted at the API layer.
+
+## End-to-End Workflow
+
+1. User signs in at `/`.
+2. Session cookie is issued after successful login.
+3. Front desk registers a patient or reuses an existing patient record.
+4. Appointment is created and assigned to a doctor.
+5. Patient is moved through queue states such as `Scheduled`, `Arrived`, `InQueue`, `InProgress`, and `Completed`.
+6. Doctor performs consultation and records encounter details.
+7. Doctor creates a prescription, or explicitly completes without one where allowed by the workflow.
+8. Billing creates or finalizes a bill from the encounter or appointment.
+9. Payment is collected and tracked.
+10. Admins and doctors review operational reports.
+
+## Tech Stack
+
+- Next.js `15.2.4` with App Router
+- React `19`
+- TypeScript `5`
+- Prisma `5` with MongoDB datasource
+- Tailwind CSS `3`
+- shadcn/ui and Radix UI primitives
+- `jose` for JWT session handling
+- `bcryptjs` for password hashing
+- Recharts for reporting visuals
+
+## Project Structure
+
+```text
+app/
+  (dashboard)/            Protected dashboard routes
+  api/                    Route handlers for auth, patients, billing, etc.
+  layout.tsx              Root layout
+  page.tsx                Login page
+  makeadmin/              First-admin bootstrap flow
+
+components/
+  appointments/           Appointment UI
+  auth/                   Login and auth-related UI
+  billing/                Billing UI
+  dashboard/              Overview widgets
+  doctor/                 Queue and prescription flows
+  layout/                 Sidebar, theme toggle, shared shell
+  patients/               Patient forms and profile views
+  reports/                Reporting UI
+  settings/               Settings screens
+  users/                  User management UI
+  ui/                     Shared design system components
+
+config/                   Brand, roles, routes, theme, and feature config
+contexts/                 Auth context used by client-side UI
+docs/                     Internal project docs and audits
+lib/                      Auth, DB, RBAC, API client, realtime helpers
+prisma/                   Prisma schema and seed
+public/                   Static assets
+services/                 Supporting service-layer code
+types/                    Shared TypeScript types
+```
+
+## Getting Started
 
 ### Prerequisites
-- **Node.js** version 18.17 or later ([Download here](https://nodejs.org/))
-- **npm** (comes with Node.js) or **yarn**
-- A **MongoDB** database (the project uses MongoDB Atlas - connection string in `.env.local`)
 
-### Step-by-Step Setup
+- Node.js 20 LTS recommended
+- npm
+- A running MongoDB database or MongoDB Atlas cluster
 
-1. **Clone or Download the Project**
-   ```bash
-   git clone <repository-url>
-   cd clinic-management-system
-   ```
+Next.js 15 supports Node `18.18+`, but Node 20 is the safer default for local development.
 
-2. **Install Dependencies**
-   ```bash
-   npm install
-   ```
-   This will download all required packages. It may take a few minutes.
+### Installation
 
-3. **Set Up the Database**
-   ```bash
-   npx prisma db push
-   ```
-   This creates the database schema in MongoDB.
-
-4. **Seed the Database with Test Data**
-   ```bash
-   npx prisma db seed
-   ```
-   This creates:
-   - 2 test users (1 doctor, 1 receptionist)
-   - 3 sample patients
-   - Sample appointments, prescriptions, and bills
-
-5. **Start the Development Server**
-   ```bash
-   npm run dev
-   ```
-
-6. **Open the Application**
-   - Open your browser and go to: [http://localhost:3000](http://localhost:3000)
-  - You'll see the login page with quick login buttons
-
-### 🔑 Test Credentials
-
-Use these credentials to log in and test the application:
-
-**Doctor Account:**
-- Email: `doctor@mediflow.com`
-- Password: `Doctor@123`
-- Access: Full system access (all features)
-
-**Receptionist Account:**
-- Email: `reception@mediflow.com`
-- Password: `Reception@123`
-- Access: Front desk operations only
-
-> 💡 **Tip**: Use the "Quick Demo Login" buttons on the login page for instant access!
-
-## 👥 User Roles & Access
-
-The system implements a strict role-based access control (RBAC) system.
-
-### 1. Doctor (Highest Privilege)
-*   **Role Key**: `doctor`
-*   **Default Login**: Dr. Smith
-*   **Capabilities**:
-    *   **Full System Access**: Can access all modules including Administrative Settings and Financial Reports.
-    *   **Clinical Management**: View patient queues, create prescriptions, view medical history.
-    *   **Analytics**: View revenue, patient trends, and diagnosis reports.
-    *   **Settings**: Manage clinic profile, services, and other doctors.
-*   **Dashboard**: Shows appointments, queue status, revenue metrics, and pending bills.
-
-### 2. Receptionist
-*   **Role Key**: `receptionist`
-*   **Default Login**: Sarah Johnson
-*   **Capabilities**:
-    *   **Front Desk Operations**: Register patients, schedule appointments, check-in patients.
-    *   **Billing**: Generate invoices and process payments.
-    *   **Restricted Access**: Cannot access clinical prescriptions, detailed medical reports, or system settings.
-*   **Dashboard**: Shows appointment schedule, check-in status, and waiting queue.
-
-## 🧭 Navigation Structure
-
-The application features a responsive sidebar navigation that adapts based on the logged-in user's role.
-
-### Doctor Navigation
-*   **Dashboard** (`/dashboard`): Overview of daily metrics and quick actions.
-*   **Patient Queue** (`/queue`): Live queue management for consultations.
-*   **Appointments** (`/appointments`): Calendar and list view of all bookings.
-*   **Patient Records** (`/patients`): Directory of all patients with medical history.
-*   **Prescriptions** (`/prescriptions`): Create and view patient prescriptions.
-*   **Billing** (`/billing`): Manage invoices and track revenue.
-*   **Reports** (`/reports`): Financial and operational analytics.
-*   **Settings** (`/settings`): System configuration, doctor management, service rates.
-
-### Receptionist Navigation
-*   **Dashboard** (`/dashboard`): Front desk overview.
-*   **Patients** (`/patients`): Patient registration and directory.
-*   **Add Patient** (`/add-patient`): Quick access shortcut for registration.
-*   **Appointments** (`/appointments`): Scheduling and check-in management.
-*   **Billing** (`/billing`): Invoice generation and payment recording.
-
-## 👥 User Management (Doctor Only)
-
-### Creating New Users
-
-Only doctors can create and manage system users (other doctors and receptionists).
-
-**Steps to Create a New User:**
-
-1. **Login as Doctor** using the credentials above
-2. **Navigate to Users** from the sidebar menu
-3. **Click "Create New User"** button
-4. **Fill in the form:**
-   - Full Name (e.g., "Dr. Jane Doe")
-   - Email (must be unique)
-   - Role (Doctor or Receptionist)
-   - Password (or click "Generate" for a strong password)
-5. **Click "Create User"**
-
-**Password Requirements:**
-- Minimum 8 characters
-- At least one uppercase letter
-- At least one lowercase letter
-- At least one number
-
-**User Management Features:**
-- View all users in a table
-- Filter by role (Doctors, Receptionists)
-- Filter by status (Active, Inactive)
-- Activate/Deactivate users
-- See last login time for each user
-- Statistics dashboard showing user counts
-
-## 📂 Project Structure
-
-```
-clinic-management-system/
-├── app/                        # Next.js App Router
-│   ├── (dashboard)/            # Protected routes layout group
-│   │   ├── appointments/       # Appointment management page
-│   │   ├── add-patient/        # Patient registration form
-│   │   ├── billing/            # Billing & Invoicing page
-│   │   ├── dashboard/          # Main dashboard overview
-│   │   ├── patients/           # Patient list & details
-│   │   ├── prescriptions/      # Prescription management
-│   │   ├── queue/              # Doctor's patient queue
-│   │   ├── reports/            # Analytics & Reports
-│   │   └── settings/           # System configuration
-│   ├── layout.tsx              # Root layout
-│   └── page.tsx                # Login page (Root)
-├── components/                 # React Components
-│   ├── appointments/           # Appointment specific components
-│   ├── auth/                   # Login forms
-│   ├── billing/                # Billing tables and forms
-│   ├── dashboard/              # Dashboard widgets
-│   ├── doctor/                 # Queue and Prescription components
-│   ├── patients/               # Patient forms and lists
-│   ├── reports/                # Charts and report views
-│   ├── settings/               # Settings forms
-│   └── ui/                     # Shadcn UI reusable components
-├── config/
-│   ├── roles.ts                # Role definitions and route permissions
-│   └── site.ts                 # Site-wide configuration
-├── contexts/
-│   └── AuthContext.tsx         # Authentication state management
-├── lib/                        # Utility functions
-├── services/                   # Mock data services
-└── types/                      # TypeScript definitions
-    └── index.ts                # Core type interfaces
+```bash
+npm install
 ```
 
-## 🛠 Features & Workflows
+### Configure Environment
 
-### 1. Patient Registration (`/add-patient`)
-*   **Form**: Captures Name, Age, Gender, Contact, Blood Group, Address.
-*   **Medical Info**: Allows adding Allergies and Pre-existing conditions via tag input.
-*   **Validation**: Checks for duplicates based on Name and Contact number.
-*   **Flow**: On success, offers to immediately schedule an appointment.
+Create or update `.env.local` with the required keys listed below.
 
-### 2. Appointment Scheduling (`/appointments`)
-*   **Views**: List view with status badges (Scheduled, In Queue, Completed).
-*   **Actions**:
-    *   **New**: Open dialog to select Patient, Doctor, Date, Time, and Reason.
-    *   **Check-in**: Receptionist marks patient as "In Queue".
-    *   **Status Updates**: Doctor marks as "In Progress" or "Completed".
+### Start the App
 
-### 3. Queue Management (`/queue`) - *Doctor Only*
-*   **Display**: Sorted by Priority (Urgent > Normal) and Time.
-*   **Patient Card**: Shows name, wait time, and reason.
-*   **Actions**:
-    *   **View Details**: Opens modal with full medical history (Tabs: Info, History, Prescriptions).
-    *   **Create Prescription**: Links directly to the prescription form for that patient.
+```bash
+npm run dev
+```
 
-### 4. Prescription System (`/prescriptions`)
-*   **Creation**:
-    *   Auto-fills patient data if coming from Queue.
-    *   **Medicines**: Dynamic table to add multiple drugs with Dosage, Frequency, and Duration.
-    *   **Diagnosis**: Input field for medical findings.
-    *   **Advice**: Text area for general instructions.
-*   **Output**: Generates a printable/downloadable format (Dialog view).
+Open [http://localhost:3000](http://localhost:3000).
 
-### 5. Billing & Invoicing (`/billing`)
-*   **Creation**: Select Patient, add Service items (Consultation, Labs, Radiology).
-*   **Calculations**: Auto-calculates Subtotal, GST (configurable), and Discount.
-*   **Payment**: Supports Cash, UPI, Card.
-*   **History**: Searchable table of all past invoices.
+## Environment Variables
 
-### 6. Reports & Analytics (`/reports`) - *Doctor Only*
-*   **Charts**:
-    *   **Revenue Trend**: Line chart comparing Revenue vs Patient Volume.
-    *   **Diagnoses**: Pie chart of common conditions.
-*   **Daily Report**: Table showing daily appointments, revenue, and efficiency.
-*   **Exports**: Capability to download CSV reports for Daily Collections and Patient Lists.
+The repository currently reads these environment variables:
 
-### 7. Settings (`/settings`) - *Doctor Only*
-*   **Clinic Profile**: Update Name, Address, Phone, Working Hours.
-*   **Doctor Management**: Add/Edit/Deactivate doctors and set consultation fees.
-*   **Services**: Manage rate card for different services (Consultation, Lab, etc.).
-*   **Billing Config**: Set GST number and tax rates.
+| Variable | Required | Purpose |
+| --- | --- | --- |
+| `DATABASE_URL` | Yes | MongoDB connection string used by Prisma |
+| `JWT_SECRET_KEY` | Yes | Primary JWT signing secret for session cookies |
+| `NEXTAUTH_SECRET` | Optional | Fallback JWT secret if `JWT_SECRET_KEY` is not set |
+| `ADMIN_BOOTSTRAP_TOKEN` | Recommended | Required to create the first admin through `/makeadmin` |
+| `COOKIE_SECURE` | Recommended | Set to `true` in HTTPS environments so auth cookies are marked secure |
+| `NEXT_PUBLIC_APP_URL` | Recommended | Used in middleware for allowed CORS origins |
+| `MOCK_LOGIN` | Optional | Present in env files; legacy/debug flag |
+| `NEXT_PUBLIC_MOCK_LOGIN` | Optional | Present in env files; legacy/debug flag |
+| `NEXT_PUBLIC_BRAND_LOGO_SRC` | Optional | Overrides logo source from `config/brand.ts` |
 
-## 🔐 Authentication & Security
-*   **Mechanism**: Uses `AuthContext` with `localStorage` persistence for session management.
-*   **Protection**:
-    *   Public routes: Login (`/`).
-    *   Protected routes: All dashboard pages.
-    *   **Route Guards**: `AuthContext` middleware checks `ROLE_ROUTES` config to block unauthorized access (e.g., Receptionists cannot access `/reports`).
+Example:
 
-## 💻 Technical Details
-*   **State Management**: React Context (`AuthContext`) + Local Component State.
-*   **Data Source**: Currently uses `services/mock-data.ts`. Ready for API integration by replacing service methods.
-*   **UI Framework**: Tailwind CSS with Shadcn UI (Radix Primitives).
-*   **Charts**: Recharts library for analytics visualization.
-*   **Icons**: Lucide React.
+```env
+DATABASE_URL="mongodb+srv://<user>:<password>@<cluster>/<db>?retryWrites=true&w=majority"
+JWT_SECRET_KEY="replace-with-a-long-random-secret"
+ADMIN_BOOTSTRAP_TOKEN="replace-with-bootstrap-token"
+COOKIE_SECURE="false"
+NEXT_PUBLIC_APP_URL="http://localhost:3000"
+```
 
----
-*Documentation generated for MediFlow v1.0.0*
+## Database Setup
 
-Backend Migration Verification Walkthrough
-The MediFlow backend has been successfully migrated to SQL Server with Next.js API Routes.
+The Prisma datasource is configured for MongoDB in [`prisma/schema.prisma`](./prisma/schema.prisma).
 
-1. Prerequisites
-Ensure your local environment is running:
+Generate Prisma client and sync the schema:
 
-Database: Docker container mediflow-sql (SQL Server) is up.
-App: npm run dev
-2. Verification Steps
-A. Authentication & Session Persistence
-Login: Go to http://localhost:3000. Login as Doctor (auto-login button).
-Verify: You should be redirected to /dashboard.
-Persistence: Refresh the page. You should remain logged in.
-Logout: Click Logout. You should return to the login screen.
-B. Patient Management
-List: Navigate to Patients. You should see the seeded data (John Doe, Jane Smith).
-Create: Click "Add Patient". Fill in details.
-Verify: The new patient should appear in the list immediately.
-Advanced: Check DB: docker exec -it mediflow-sql /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P "StrongPass@123" -C -Q "SELECT TOP 1 * FROM mediflow.dbo.Patient ORDER BY createdAt DESC"
-C. Appointments & Queue (Doctor View)
-Schedule: Go to Appointments. Create a new appointment for a patient.
-Status: Check the Queue page. The appointment should appear if status is "Scheduled" or "InQueue".
-Update: In the appointments list, change status. It should persist.
-D. Prescriptions (Transactional Write)
-Queue: Go to Queue. Select a patient.
-Prescribe: Click "Create Prescription". Add medicines.
-Submit: Click "Save".
-Verify:
-The prescription is saved (viewable in Patient Details).
-The appointment status might automatically update to "Completed" (business logic).
-E. Billing & Analytics
-Dashboard: Check the "Total Revenues" and "Total Patients" cards. These are now live aggregates from the DB.
-Billing: Create a new Bill. Verify it adds to the Revenue stats on the dashboard.
-3. Technical Verification
-Prisma Studio: Run npx prisma studio to inspect the database content via UI.
-Logs: Check terminal for API request logs (GET /api/patients 200).
+```bash
+npx prisma generate
+npx prisma db push
+```
+
+Seed the database:
+
+```bash
+npx prisma db seed
+```
+
+What the seed creates:
+
+- 1 admin
+- 2 doctors
+- 1 receptionist
+- Sample patients
+- Active services
+- Sample appointments
+- At least one encounter and prescription
+- Sample billing data
+- Audit log entries
+
+## Seed Data and Demo Credentials
+
+Seeded credentials from [`prisma/seed.ts`](./prisma/seed.ts):
+
+| Role | Email | Password |
+| --- | --- | --- |
+| Admin | `admin@mediflow.com` | `Admin@123` |
+| Doctor | `doctor@mediflow.com` | `Doctor@123` |
+| Doctor | `doctor2@mediflow.com` | `Doctor@123` |
+| Receptionist | `reception@mediflow.com` | `Reception@123` |
+
+If you do not seed the database, create the first admin at `/makeadmin` using `ADMIN_BOOTSTRAP_TOKEN`.
+
+## Available Scripts
+
+Defined in [`package.json`](./package.json):
+
+| Script | Command | Purpose |
+| --- | --- | --- |
+| `npm run dev` | `next dev` | Start local development server |
+| `npm run build` | `next build` | Create production build |
+| `npm run start` | `next start` | Run production server |
+| `npm run lint` | `next lint` | Run linting |
+| `npm run clean` | `rm -rf .next .next-dev` | Remove Next.js build artifacts |
+
+## Application Routes
+
+### Public
+
+- `/` login page
+- `/makeadmin` first-admin bootstrap page
+
+### Dashboard Pages
+
+- `/dashboard`
+- `/patients`
+- `/patients/[id]`
+- `/add-patient`
+- `/appointments`
+- `/queue`
+- `/prescriptions`
+- `/billing`
+- `/reports`
+- `/settings`
+- `/users`
+
+## API Overview
+
+### Authentication
+
+- `POST /api/auth/login`
+- `POST /api/auth/logout`
+- `GET /api/auth/me`
+- `POST /api/auth/register`
+- `POST /api/auth/makeadmin`
+- `GET /api/auth/doctors`
+
+### Patients
+
+- `GET /api/patients`
+- `POST /api/patients`
+- `GET /api/patients/:id`
+- `PATCH /api/patients/:id`
+
+### Appointments
+
+- `GET /api/appointments`
+- `POST /api/appointments`
+- `PATCH /api/appointments`
+- `GET /api/appointments/:id`
+- `PATCH /api/appointments/:id`
+- `DELETE /api/appointments/:id`
+
+### Encounters
+
+- `GET /api/encounters`
+- `POST /api/encounters`
+- `GET /api/encounters/:id`
+- `PATCH /api/encounters/:id`
+
+### Prescriptions
+
+- `GET /api/prescriptions`
+- `POST /api/prescriptions`
+- `GET /api/prescriptions/:id`
+- `PATCH /api/prescriptions/:id`
+
+### Billing and Payments
+
+- `GET /api/billing`
+- `POST /api/billing`
+- `GET /api/billing/:id`
+- `PATCH /api/billing/:id`
+- `POST /api/billing/checkout`
+- `POST /api/billing/:id/void`
+- `POST /api/payments/:id/refund`
+
+### Services and Users
+
+- `GET /api/services`
+- `POST /api/services`
+- `PATCH /api/services/:id`
+- `GET /api/users`
+- `PATCH /api/users/:id`
+
+### Dashboard and Realtime
+
+- `GET /api/dashboard/stats`
+- `GET /api/realtime/appointments`
+
+## Data Model
+
+Primary Prisma models:
+
+- `User`
+- `Patient`
+- `Appointment`
+- `AppointmentStatusTransition`
+- `Encounter`
+- `Prescription`
+- `PrescriptionItem`
+- `Bill`
+- `BillItem`
+- `AuditLog`
+- `Service`
+
+Key relationships:
+
+- A patient can have many appointments, encounters, prescriptions, and bills.
+- An appointment belongs to one patient and one doctor.
+- An encounter links appointment, patient, and doctor.
+- A prescription links encounter, patient, and doctor.
+- A bill belongs to a patient and can optionally link to an encounter.
+
+## Authentication and Security
+
+The current auth stack is cookie-based and JWT-backed.
+
+- Session cookie name: `session`
+- Token library: `jose`
+- Password hashing: `bcryptjs`
+- Session lifetime: 24 hours
+- Route enforcement: `middleware.ts`
+- API authorization: `lib/rbac.ts`
+
+Implemented security behavior:
+
+- Protected dashboard routes by role
+- API permission checks by role and action
+- Rate limiting on sensitive auth endpoints
+- Security headers on middleware responses
+- Request ID propagation with `x-request-id`
+- Audit logging for important actions
+
+Current rate-limit config in middleware:
+
+- `/api/auth/login`: 5 requests per minute
+- `/api/auth/register`: 3 requests per minute
+- `/api/auth/makeadmin`: 5 requests per minute
+
+## Realtime Behavior
+
+Appointments are updated through a combination of:
+
+- Server-Sent Events on `/api/realtime/appointments`
+- In-memory realtime event fan-out in the backend
+- Polling and retry behavior in the client API layer
+
+This supports queue refreshes and status updates without relying only on manual reloads.
+
+## Deployment Notes
+
+Before deploying:
+
+1. Set production values for `DATABASE_URL`, `JWT_SECRET_KEY`, `COOKIE_SECURE`, and `NEXT_PUBLIC_APP_URL`.
+2. Run `npx prisma generate`.
+3. Run `npx prisma db push` against the target database.
+4. Build the app with `npm run build`.
+5. Start it with `npm run start`.
+
+Recommended production checks:
+
+- Use HTTPS and `COOKIE_SECURE=true`
+- Rotate bootstrap and JWT secrets
+- Restrict MongoDB network access
+- Seed only in non-production or controlled environments
+- Verify CORS origin matches the deployed app URL
+
+## Known Constraints
+
+These are current implementation constraints, not README omissions:
+
+- The codebase is partly in transition from older client-side auth assumptions to server-enforced auth; both middleware and `AuthContext` are active.
+- Doctors can open the billing route, but billing write actions are still blocked by API permissions.
+- Admins can access prescriptions directly, but the admin sidebar does not expose that route.
+- The add-patient UI captures more fields than are fully persisted end-to-end in all flows.
+- Some configuration and feature-flag scaffolding exists but is not yet fully wired into runtime behavior.
+- A public `/register` page does not exist even though registration capability exists at the API level for authorized users.
+
+## Troubleshooting
+
+### `Unauthorized - Please login`
+
+- Check that `JWT_SECRET_KEY` is set.
+- Confirm cookies are enabled in the browser.
+- If running over HTTP locally, use `COOKIE_SECURE=false`.
+
+### First admin cannot be created
+
+- Confirm `ADMIN_BOOTSTRAP_TOKEN` is set in your environment.
+- Use the same token on `/makeadmin`.
+- After at least one active admin exists, bootstrap is no longer public.
+
+### Prisma cannot connect to MongoDB
+
+- Verify `DATABASE_URL`.
+- Confirm the database allows inbound connections from your machine or host.
+- Re-run `npx prisma generate` and `npx prisma db push`.
+
+### Login works but dashboard redirects unexpectedly
+
+- Check role-route alignment in [`middleware.ts`](./middleware.ts) and [`config/roles.ts`](./config/roles.ts).
+- Clear stale cookies and sign in again.
+
+### Appointment or billing actions fail
+
+- Confirm the signed-in role has the required backend permission in [`lib/rbac.ts`](./lib/rbac.ts).
+- Review server logs for validation failures and request IDs.
+
+## Additional Internal References
+
+- Product audit: [`docs/current-product-audit-report.md`](./docs/current-product-audit-report.md)
+- Configuration guide: [`config/README.md`](./config/README.md)
+- Prisma schema: [`prisma/schema.prisma`](./prisma/schema.prisma)
+- Seed script: [`prisma/seed.ts`](./prisma/seed.ts)

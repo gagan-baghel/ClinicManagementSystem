@@ -24,6 +24,9 @@ model User {
   prescriptions        Prescription[]
   encounters           Encounter[]
   auditLogs            AuditLog[]
+  admissionsAsDoctor   Admission[]   @relation("AdmissionDoctor")
+  admissionsCreated    Admission[]   @relation("AdmissionCreatedBy")
+  admissionUpdates     AdmissionUpdate[]
 
   @@map("users")
 }
@@ -53,10 +56,10 @@ model Patient {
   encounters    Encounter[]
   prescriptions Prescription[]
   bills         Bill[]
+  admissions    Admission[]
 
   @@index([status, updatedAt])
   @@index([name])
-  @@index([phone])
   @@map("patients")
 }
 
@@ -268,4 +271,81 @@ model RealtimeEvent {
   createdAt DateTime @default(now())
 
   @@map("realtime_events")
+}
+
+model Admission {
+  id                  String   @id @default(auto()) @map("_id") @db.ObjectId
+  patientId           String   @db.ObjectId
+  patient             Patient  @relation(fields: [patientId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  doctorId            String   @db.ObjectId
+  doctor              User     @relation("AdmissionDoctor", fields: [doctorId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  admittedById        String?  @db.ObjectId
+  admittedBy          User?    @relation("AdmissionCreatedBy", fields: [admittedById], references: [id], onDelete: SetNull, onUpdate: NoAction)
+
+  clinicId            String
+  status              String   @default("Admitted") // "Admitted" | "UnderObservation" | "ReadyForDischarge" | "Discharged"
+  severity            String   @default("Stable") // "Critical" | "Moderate" | "Stable"
+  reason              String
+  symptoms            String[]
+  roomNumber          String?
+  bedNumber           String?
+  monitoringFrequency String?
+  nextCheckupAt       DateTime?
+  followUpDate        DateTime?
+  scheduledProcedure  String?
+  carePlan            String?
+  latestHealthUpdate  String?
+  latestDoctorNotes   String?
+  latestTestsSummary  String?
+  latestVitals        Json?
+  admittedAt          DateTime @default(now())
+  dischargedAt        DateTime?
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  updates AdmissionUpdate[]
+
+  @@index([doctorId, status, severity, updatedAt])
+  @@index([patientId, status, updatedAt])
+  @@index([clinicId, status, severity, updatedAt])
+  @@map("admissions")
+}
+
+model AdmissionUpdate {
+  id                 String    @id @default(auto()) @map("_id") @db.ObjectId
+  admissionId        String    @db.ObjectId
+  admission          Admission @relation(fields: [admissionId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  authorId           String?   @db.ObjectId
+  author             User?     @relation(fields: [authorId], references: [id], onDelete: SetNull, onUpdate: NoAction)
+
+  authorRole         String?
+  noteType           String    @default("MONITORING") // "MONITORING" | "STATUS" | "TEST" | "PROCEDURE" | "FOLLOW_UP"
+  summary            String
+  vitals             Json?
+  severity           String?
+  status             String?
+  scheduledProcedure String?
+  nextCheckupAt      DateTime?
+  followUpDate       DateTime?
+  createdAt          DateTime  @default(now())
+
+  @@index([admissionId, createdAt])
+  @@map("admission_updates")
+}
+
+model AiConfig {
+  id             String   @id @default(auto()) @map("_id") @db.ObjectId
+  clinicId       String   @unique
+  provider       String   @default("openai")
+  enabled        Boolean  @default(false)
+  model          String   @default("gpt-5-mini")
+  encryptedApiKey String?
+  apiKeyLastFour String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@map("ai_config")
 }

@@ -11,6 +11,7 @@ import { api } from "@/lib/api-client"
 import { useToast } from "@/hooks/use-toast"
 import { useAuth } from "@/contexts/AuthContext"
 import { formatDateForDisplay, formatStatusLabel } from "@/lib/utils"
+import { ClinicalInsightsCard } from "@/components/ai/clinical-insights-card"
 
 interface PatientDetailsViewProps {
   patientId: string
@@ -82,6 +83,80 @@ export function PatientDetailsView({ patientId }: PatientDetailsViewProps) {
 
       <Card>
         <CardHeader>
+          <CardTitle>{isDoctor ? "Clinical Snapshot" : patient.name}</CardTitle>
+          <CardDescription>
+            {patient.gender} • {patient.age} years • {patient.phone}
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <div className="grid grid-cols-1 gap-4 text-sm md:grid-cols-2 lg:grid-cols-4">
+            <div>
+              <span className="font-medium">Blood Group:</span> {patient.bloodGroup || "Not specified"}
+            </div>
+            <div>
+              <span className="font-medium">Status:</span>{" "}
+              <Badge variant={patient.status === "Active" ? "default" : "secondary"}>{patient.status}</Badge>
+            </div>
+            <div>
+              <span className="font-medium">Last Visit:</span> {patient.lastVisit ? formatDateForDisplay(patient.lastVisit) : "-"}
+            </div>
+            <div>
+              <span className="font-medium">Address:</span> {patient.address || "-"}
+            </div>
+          </div>
+
+          <div className="mt-4 rounded border p-3 text-sm">
+            <div className="font-medium mb-1">{isDoctor ? "History flags" : "Insurance"}</div>
+            {isDoctor ? (
+              <div className="space-y-1 text-muted-foreground">
+                <div>
+                  <span className="font-medium text-foreground">Known allergies:</span>{" "}
+                  {(patient.allergies || []).length > 0 ? (patient.allergies || []).join(", ") : "None recorded"}
+                </div>
+                <div>
+                  <span className="font-medium text-foreground">Encounter count:</span> {encounterHistory.length}
+                </div>
+                <div>
+                  <span className="font-medium text-foreground">Most recent doctor:</span>{" "}
+                  {encounterHistory[0]?.doctor?.name || "-"}
+                </div>
+              </div>
+            ) : patient.insuranceInfo?.provider ? (
+              <div className="space-y-1 text-muted-foreground">
+                <div><span className="font-medium text-foreground">Provider:</span> {patient.insuranceInfo.provider}</div>
+                <div><span className="font-medium text-foreground">Policy Number:</span> {patient.insuranceInfo.policyNumber || "-"}</div>
+                <div><span className="font-medium text-foreground">Valid Until:</span> {patient.insuranceInfo.validUntil ? formatDateForDisplay(patient.insuranceInfo.validUntil) : "-"}</div>
+              </div>
+            ) : (
+              <div className="text-muted-foreground">No insurance details on file.</div>
+            )}
+          </div>
+
+          <div className="mt-4">
+            <span className="font-medium text-sm">{isDoctor ? "Allergy / caution list:" : "Allergies:"}</span>
+            <div className="flex flex-wrap gap-2 mt-2">
+              {(patient.allergies || []).length > 0 ? (
+                (patient.allergies || []).map((a: string, i: number) => (
+                  <Badge key={`${a}-${i}`} variant="destructive">{a}</Badge>
+                ))
+              ) : (
+                <span className="text-sm text-muted-foreground">No known allergies</span>
+              )}
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+
+      {isDoctor ? (
+        <ClinicalInsightsCard
+          patientId={patientId}
+          title="AI Consultation Insight"
+          description="Auto-generated suggestions from the patient profile, encounter history, prescriptions, and recorded notes."
+        />
+      ) : null}
+
+      <Card>
+        <CardHeader>
           <CardTitle>Visit Wise Prescription History</CardTitle>
           <CardDescription>Each card is one visit. Open View Details for full A-to-Z information.</CardDescription>
         </CardHeader>
@@ -117,51 +192,6 @@ export function PatientDetailsView({ patientId }: PatientDetailsViewProps) {
           )}
         </CardContent>
       </Card>
-
-      {!isDoctor && (
-        <Card>
-          <CardHeader>
-            <CardTitle>{patient.name}</CardTitle>
-            <CardDescription>
-              {patient.gender} • {patient.age} years • {patient.phone}
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 text-sm">
-              <div><span className="font-medium">Blood Group:</span> {patient.bloodGroup || "Not specified"}</div>
-              <div><span className="font-medium">Status:</span> <Badge variant={patient.status === "Active" ? "default" : "secondary"}>{patient.status}</Badge></div>
-              <div><span className="font-medium">Last Visit:</span> {patient.lastVisit ? formatDateForDisplay(patient.lastVisit) : "-"}</div>
-              <div><span className="font-medium">Address:</span> {patient.address || "-"}</div>
-            </div>
-
-            <div className="mt-4 rounded border p-3 text-sm">
-              <div className="font-medium mb-1">Insurance</div>
-              {patient.insuranceInfo?.provider ? (
-                <div className="space-y-1 text-muted-foreground">
-                  <div><span className="font-medium text-foreground">Provider:</span> {patient.insuranceInfo.provider}</div>
-                  <div><span className="font-medium text-foreground">Policy Number:</span> {patient.insuranceInfo.policyNumber || "-"}</div>
-                  <div><span className="font-medium text-foreground">Valid Until:</span> {patient.insuranceInfo.validUntil ? formatDateForDisplay(patient.insuranceInfo.validUntil) : "-"}</div>
-                </div>
-              ) : (
-                <div className="text-muted-foreground">No insurance details on file.</div>
-              )}
-            </div>
-
-            <div className="mt-4">
-              <span className="font-medium text-sm">Allergies:</span>
-              <div className="flex flex-wrap gap-2 mt-2">
-                {(patient.allergies || []).length > 0 ? (
-                  (patient.allergies || []).map((a: string, i: number) => (
-                    <Badge key={`${a}-${i}`} variant="destructive">{a}</Badge>
-                  ))
-                ) : (
-                  <span className="text-sm text-muted-foreground">No known allergies</span>
-                )}
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-      )}
 
       <Dialog open={Boolean(selectedVisit)} onOpenChange={(open) => !open && setSelectedVisit(null)}>
         <DialogContent className="max-w-3xl">

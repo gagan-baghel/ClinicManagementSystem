@@ -3,6 +3,38 @@ import { requirePermission, getClientIp, getUserAgent } from "@/lib/rbac";
 import db from "@/lib/db";
 
 type RouteContext = { params: Promise<{ id: string }> };
+const SAFE_DOCTOR_SELECT = {
+    id: true,
+    name: true,
+    email: true,
+    role: true,
+    clinicId: true,
+    isActive: true,
+} as const;
+
+function isWriteConflict(error: unknown) {
+    return Boolean(
+        error &&
+        typeof error === "object" &&
+        "code" in error &&
+        (error as { code?: string }).code === "P2034"
+    );
+}
+
+async function withWriteConflictRetry<T>(operation: () => Promise<T>, retries = 2): Promise<T> {
+    for (let attempt = 0; attempt <= retries; attempt += 1) {
+        try {
+            return await operation();
+        } catch (error) {
+            if (!isWriteConflict(error) || attempt === retries) {
+                throw error;
+            }
+            await new Promise((resolve) => setTimeout(resolve, 120 * (attempt + 1)));
+        }
+    }
+
+    throw new Error("Encounter transaction failed after retries");
+}
 
 export async function GET(
     request: NextRequest,
@@ -19,7 +51,9 @@ export async function GET(
             where: { id },
             include: {
                 patient: true,
-                doctor: true,
+                doctor: {
+                    select: SAFE_DOCTOR_SELECT,
+                },
                 appointment: true,
                 prescription: {
                     include: {
@@ -104,48 +138,51 @@ export async function PATCH(
         if (status !== undefined) updateData.status = status;
 
         // Update encounter in a transaction
-        const encounter = await db.$transaction(async (tx) => {
-            const updated = await tx.encounter.update({
-                where: { id },
-                data: updateData,
-                include: {
-                    patient: true,
-                    doctor: true,
-                    appointment: true
-                }
-            });
-
-            // If encounter is marked as completed, update appointment status
-            if (status === "Completed") {
-                const currentAppointment = await tx.appointment.findUnique({
-                    where: { id: updated.appointmentId },
-                    select: { status: true },
-                });
-
-                await tx.appointment.update({
-                    where: { id: updated.appointmentId },
-                    data: {
-                        status: "Completed",
-                        completedAt: new Date()
+        const encounter = await withWriteConflictRetry(() =>
+            db.$transaction(async (tx) => {
+                const updated = await tx.encounter.update({
+                    where: { id },
+                    data: updateData,
+                    include: {
+                        patient: true,
+                        doctor: {
+                            select: SAFE_DOCTOR_SELECT,
+                        },
+                        appointment: true
                     }
                 });
 
-                if (currentAppointment && currentAppointment.status !== "Completed") {
-                    await tx.appointmentStatusTransition.create({
-                        data: {
-                            appointmentId: updated.appointmentId,
-                            fromStatus: currentAppointment.status,
-                            toStatus: "Completed",
-                            reason: "Encounter marked completed",
-                            actorId: authResult.user.id,
-                            actorRole: authResult.user.role,
-                        },
+                if (status === "Completed") {
+                    const currentAppointment = await tx.appointment.findUnique({
+                        where: { id: updated.appointmentId },
+                        select: { status: true },
                     });
-                }
-            }
 
-            return updated;
-        });
+                    await tx.appointment.update({
+                        where: { id: updated.appointmentId },
+                        data: {
+                            status: "Completed",
+                            completedAt: new Date()
+                        }
+                    });
+
+                    if (currentAppointment && currentAppointment.status !== "Completed") {
+                        await tx.appointmentStatusTransition.create({
+                            data: {
+                                appointmentId: updated.appointmentId,
+                                fromStatus: currentAppointment.status,
+                                toStatus: "Completed",
+                                reason: "Encounter marked completed",
+                                actorId: authResult.user.id,
+                                actorRole: authResult.user.role,
+                            },
+                        });
+                    }
+                }
+
+                return updated;
+            })
+        );
 
         // Create audit log
         try {

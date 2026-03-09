@@ -19,8 +19,12 @@ export default function HomePage() {
     return null
   }
 
-  const handleLogin = async (email: string, password: string) => {
-    await loginWithCredentials(email, password)
+  const handleLogin = async (
+    email: string,
+    password: string,
+    expectedRole?: "admin" | "doctor" | "receptionist",
+  ) => {
+    await loginWithCredentials(email, password, expectedRole)
   }
 
   return <LoginForm onLogin={handleLogin} />

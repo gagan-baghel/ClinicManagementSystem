@@ -64,11 +64,20 @@ export default function UsersPage() {
                 <div>
                     <h1 className="text-3xl font-bold tracking-tight">User Management</h1>
                     <p className="text-muted-foreground">
-                        Manage admins, doctors, and receptionists in your clinic
+                        Create and manage the staff accounts that will use the doctor and front-desk login routes.
                     </p>
                 </div>
                 <CreateUserDialog onUserCreated={fetchUsers} />
             </div>
+
+            <Card className="border-primary/15 bg-primary/5 dark:border-blue-400/30 dark:bg-blue-500/10">
+                <CardContent className="p-4 text-sm text-foreground">
+                    <p className="font-semibold text-primary dark:text-blue-100">Recommended setup order</p>
+                    <p className="mt-2 text-muted-foreground">
+                        1. Create the first admin account. 2. Sign in as admin. 3. Create doctor and receptionist accounts here. 4. Staff then sign in from the main login screen using those credentials.
+                    </p>
+                </CardContent>
+            </Card>
 
             <div className="grid gap-4 md:grid-cols-4">
                 <Card>
