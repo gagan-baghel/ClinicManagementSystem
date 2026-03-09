@@ -66,7 +66,10 @@ interface MobileAppointment {
   time: string;
   reason: string;
   status: string;
+  arrivedAt?: string;
   checkInTime?: string;
+  startedAt?: string;
+  completedAt?: string;
 }
 
 interface WorkspaceAction {
@@ -210,12 +213,20 @@ export function DashboardOverview({ user }: DashboardOverviewProps) {
     ? appointments
         .filter((item) => item.status === "InProgress" || item.status === "InQueue" || item.status === "Arrived" || item.status === "OnHold")
         .sort((a, b) => {
-          const weight = (status: string) => (status === "InProgress" ? 0 : 1);
-          return weight(a.status) - weight(b.status);
+          const weight = (status: string) => (status === "InProgress" ? 0 : status === "InQueue" ? 1 : status === "Arrived" ? 2 : 3);
+          const weightDelta = weight(a.status) - weight(b.status);
+          if (weightDelta !== 0) return weightDelta;
+          const timeA = a.checkInTime || a.arrivedAt || a.time;
+          const timeB = b.checkInTime || b.arrivedAt || b.time;
+          return String(timeA).localeCompare(String(timeB));
         })
     : appointments
         .filter((item) => item.status === "Arrived" || item.status === "InQueue" || item.status === "OnHold")
-        .sort((a, b) => a.time.localeCompare(b.time));
+        .sort((a, b) => {
+          const timeA = a.checkInTime || a.arrivedAt || a.time;
+          const timeB = b.checkInTime || b.arrivedAt || b.time;
+          return String(timeA).localeCompare(String(timeB));
+        });
 
   const getArrivalActionLabel = (status: string) => {
     if (status === "Completed") return "Done";

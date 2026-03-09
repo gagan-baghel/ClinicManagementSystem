@@ -61,7 +61,10 @@ interface AppointmentRow {
   reason: string
   status: AppointmentStatus
   hasPrescription: boolean
+  arrivedAt?: string
+  checkInTime?: string
   startedAt?: string
+  completedAt?: string
 }
 
 interface AppointmentManagementProps {
@@ -238,7 +241,10 @@ export function AppointmentManagement({ user }: AppointmentManagementProps) {
         reason: apt.reason || "Consultation",
         status: apt.status,
         hasPrescription: Boolean(apt.encounter?.prescription?.id),
+        arrivedAt: apt.arrivedAt || undefined,
+        checkInTime: apt.checkInTime || undefined,
         startedAt: apt.startedAt || undefined,
+        completedAt: apt.completedAt || undefined,
       })),
     )
     setIsLoading(false)
@@ -567,6 +573,21 @@ export function AppointmentManagement({ user }: AppointmentManagementProps) {
   }
 
   const todayAppointments = appointments
+  const sortedAppointments = [...todayAppointments].sort((a, b) => {
+    const weight = (status: AppointmentStatus) =>
+      status === "InProgress" ? 0 :
+      status === "InQueue" ? 1 :
+      status === "Arrived" ? 2 :
+      status === "OnHold" ? 3 :
+      status === "Scheduled" ? 4 :
+      status === "Completed" ? 5 :
+      status === "NoShow" ? 6 : 7
+    const weightDelta = weight(a.status) - weight(b.status)
+    if (weightDelta !== 0) return weightDelta
+    const liveA = a.checkInTime || a.arrivedAt || a.startedAt || a.time
+    const liveB = b.checkInTime || b.arrivedAt || b.startedAt || b.time
+    return String(liveA).localeCompare(String(liveB))
+  })
 
   const scheduledCount = todayAppointments.filter((a) => a.status === "Scheduled").length
   const inQueueCount = todayAppointments.filter((a) => a.status === "InQueue" || a.status === "Arrived" || a.status === "OnHold").length
@@ -841,12 +862,21 @@ export function AppointmentManagement({ user }: AppointmentManagementProps) {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {appointments.map((appointment) => (
+                  {sortedAppointments.map((appointment) => (
                     <TableRow key={appointment.id}>
                       <TableCell className="font-medium">
-                        <div className="flex items-center gap-2">
-                          <Clock className="h-4 w-4" />
-                          {appointment.time}
+                        <div className="space-y-1">
+                          <div className="flex items-center gap-2">
+                            <Clock className="h-4 w-4" />
+                            {appointment.time}
+                          </div>
+                          {(appointment.checkInTime || appointment.startedAt || appointment.completedAt) ? (
+                            <div className="space-y-0.5 text-xs text-muted-foreground">
+                              {appointment.checkInTime ? <div>Arrived: {new Date(appointment.checkInTime).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}</div> : null}
+                              {appointment.startedAt ? <div>Started: {new Date(appointment.startedAt).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}</div> : null}
+                              {appointment.completedAt ? <div>Ended: {new Date(appointment.completedAt).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}</div> : null}
+                            </div>
+                          ) : null}
                         </div>
                       </TableCell>
                       <TableCell>

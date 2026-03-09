@@ -32,7 +32,10 @@ type DashboardStatsPayload = {
         time: string;
         reason: string;
         status: string;
+        arrivedAt?: Date | null;
         checkInTime?: Date | null;
+        startedAt?: Date | null;
+        completedAt?: Date | null;
     }>;
 };
 
@@ -93,7 +96,7 @@ export async function GET(request: NextRequest) {
                         lt: tomorrow,
                     },
                     status: {
-                        in: ["Scheduled", "Arrived", "InQueue", "InProgress", "OnHold"],
+                        in: ["Arrived", "InQueue", "InProgress", "OnHold"],
                     },
                 },
             });
@@ -110,7 +113,7 @@ export async function GET(request: NextRequest) {
                         lt: tomorrow,
                     },
                     status: {
-                        in: ["Scheduled", "Arrived", "InQueue", "OnHold"],
+                        in: ["Arrived", "InQueue", "OnHold"],
                     },
                 },
                 include: {
@@ -129,7 +132,6 @@ export async function GET(request: NextRequest) {
                 InQueue: 0,
                 Arrived: 1,
                 OnHold: 2,
-                Scheduled: 3,
             };
 
             const nextAppointment = queueAppointments
@@ -137,8 +139,8 @@ export async function GET(request: NextRequest) {
                     const weightA = statusWeight[a.status] ?? 99;
                     const weightB = statusWeight[b.status] ?? 99;
                     if (weightA !== weightB) return weightA - weightB;
-                    const timeA = a.checkInTime ? new Date(a.checkInTime).getTime() : new Date(a.date).getTime();
-                    const timeB = b.checkInTime ? new Date(b.checkInTime).getTime() : new Date(b.date).getTime();
+                    const timeA = a.checkInTime ? new Date(a.checkInTime).getTime() : a.arrivedAt ? new Date(a.arrivedAt).getTime() : new Date(a.date).getTime();
+                    const timeB = b.checkInTime ? new Date(b.checkInTime).getTime() : b.arrivedAt ? new Date(b.arrivedAt).getTime() : new Date(b.date).getTime();
                     return timeA - timeB;
                 })[0];
 
@@ -167,7 +169,10 @@ export async function GET(request: NextRequest) {
                 reason: true,
                 type: true,
                 status: true,
+                arrivedAt: true,
                 checkInTime: true,
+                startedAt: true,
+                completedAt: true,
                 patient: {
                     select: {
                         name: true,
@@ -253,7 +258,10 @@ export async function GET(request: NextRequest) {
                 time: apt.time || "--:--",
                 reason: apt.reason || apt.type || "Consultation",
                 status: apt.status,
+                arrivedAt: apt.arrivedAt || null,
                 checkInTime: apt.checkInTime || null,
+                startedAt: apt.startedAt || null,
+                completedAt: apt.completedAt || null,
             })),
         };
 

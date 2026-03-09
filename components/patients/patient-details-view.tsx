@@ -10,7 +10,7 @@ import { ArrowLeft, ClipboardList, Loader2, Pill } from "lucide-react"
 import { api } from "@/lib/api-client"
 import { useToast } from "@/hooks/use-toast"
 import { useAuth } from "@/contexts/AuthContext"
-import { formatDateForDisplay, formatStatusLabel } from "@/lib/utils"
+import { formatDateForDisplay, formatDateTimeForDisplay, formatStatusLabel } from "@/lib/utils"
 import { ClinicalInsightsCard } from "@/components/ai/clinical-insights-card"
 
 interface PatientDetailsViewProps {
@@ -49,6 +49,17 @@ export function PatientDetailsView({ patientId }: PatientDetailsViewProps) {
     return [...patient.encounters].sort(
       (a, b) => new Date(b.encounterDate || b.updatedAt).getTime() - new Date(a.encounterDate || a.updatedAt).getTime(),
     )
+  }, [patient])
+  const appointmentById = useMemo(() => {
+    const map = new Map<string, any>()
+    if (Array.isArray(patient?.appointments)) {
+      for (const appointment of patient.appointments) {
+        if (appointment?.id) {
+          map.set(appointment.id, appointment)
+        }
+      }
+    }
+    return map
   }, [patient])
 
   const isDoctor = user?.role === "doctor"
@@ -165,29 +176,39 @@ export function PatientDetailsView({ patientId }: PatientDetailsViewProps) {
             <div className="text-muted-foreground">No previous encounter history.</div>
           ) : (
             <div className="space-y-3">
-              {encounterHistory.map((enc: any) => (
-                <Card key={enc.id} className="border-border/70">
-                  <CardContent className="pt-4">
-                    <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-                      <div className="space-y-1">
-                        <p className="text-base font-semibold">
-                          Visit: {formatDateForDisplay(enc.encounterDate || enc.updatedAt)}
-                        </p>
-                        <p className="text-sm text-muted-foreground">Doctor: {enc.doctor?.name || "-"}</p>
-                        <p className="text-sm text-muted-foreground">
-                          Prescription: {enc.prescription ? `${enc.prescription.items?.length || 0} medicines` : "Not prescribed"}
-                        </p>
+              {encounterHistory.map((enc: any) => {
+                const linkedAppointment = appointmentById.get(enc.appointmentId)
+                return (
+                  <Card key={enc.id} className="border-border/70">
+                    <CardContent className="pt-4">
+                      <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+                        <div className="space-y-1">
+                          <p className="text-base font-semibold">
+                            Visit: {formatDateForDisplay(enc.encounterDate || enc.updatedAt)}
+                          </p>
+                          <p className="text-sm text-muted-foreground">Doctor: {enc.doctor?.name || "-"}</p>
+                          <p className="text-sm text-muted-foreground">
+                            Prescription: {enc.prescription ? `${enc.prescription.items?.length || 0} medicines` : "Not prescribed"}
+                          </p>
+                          {linkedAppointment ? (
+                            <div className="space-y-1 pt-1 text-xs text-muted-foreground">
+                              <p>Booked slot: {formatDateForDisplay(linkedAppointment.date)} • {linkedAppointment.time || "--:--"}</p>
+                              {linkedAppointment.startedAt ? <p>Started: {formatDateTimeForDisplay(linkedAppointment.startedAt)}</p> : null}
+                              {linkedAppointment.completedAt ? <p>Ended: {formatDateTimeForDisplay(linkedAppointment.completedAt)}</p> : null}
+                            </div>
+                          ) : null}
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <Badge variant={enc.status === "Completed" ? "default" : "secondary"}>{formatStatusLabel(enc.status || "-")}</Badge>
+                          <Button size="sm" onClick={() => setSelectedVisit(enc)}>
+                            View Details
+                          </Button>
+                        </div>
                       </div>
-                      <div className="flex items-center gap-2">
-                        <Badge variant={enc.status === "Completed" ? "default" : "secondary"}>{formatStatusLabel(enc.status || "-")}</Badge>
-                        <Button size="sm" onClick={() => setSelectedVisit(enc)}>
-                          View Details
-                        </Button>
-                      </div>
-                    </div>
-                  </CardContent>
-                </Card>
-              ))}
+                    </CardContent>
+                  </Card>
+                )
+              })}
             </div>
           )}
         </CardContent>
@@ -206,6 +227,48 @@ export function PatientDetailsView({ patientId }: PatientDetailsViewProps) {
 
           {selectedVisit ? (
             <div className="space-y-5">
+              {(() => {
+                const linkedAppointment = appointmentById.get(selectedVisit.appointmentId)
+                if (!linkedAppointment) return null
+                return (
+                  <div className="rounded-md border p-3">
+                    <div className="mb-2 flex items-center gap-2 text-sm font-semibold">
+                      <ClipboardList className="h-4 w-4" />
+                      Visit Timing
+                    </div>
+                    <div className="grid gap-3 text-sm md:grid-cols-2">
+                      <div>
+                        <p className="font-medium">Booked Slot</p>
+                        <p className="text-muted-foreground">
+                          {formatDateForDisplay(linkedAppointment.date)} • {linkedAppointment.time || "--:--"}
+                        </p>
+                      </div>
+                      <div>
+                        <p className="font-medium">Queue Status</p>
+                        <p className="text-muted-foreground">{formatStatusLabel(linkedAppointment.status || "-")}</p>
+                      </div>
+                      <div>
+                        <p className="font-medium">Arrived</p>
+                        <p className="text-muted-foreground">
+                          {linkedAppointment.checkInTime ? formatDateTimeForDisplay(linkedAppointment.checkInTime) : "-"}
+                        </p>
+                      </div>
+                      <div>
+                        <p className="font-medium">Consultation Started</p>
+                        <p className="text-muted-foreground">
+                          {linkedAppointment.startedAt ? formatDateTimeForDisplay(linkedAppointment.startedAt) : "-"}
+                        </p>
+                      </div>
+                      <div>
+                        <p className="font-medium">Consultation Ended</p>
+                        <p className="text-muted-foreground">
+                          {linkedAppointment.completedAt ? formatDateTimeForDisplay(linkedAppointment.completedAt) : "-"}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                )
+              })()}
               <div className="rounded-md border p-3">
                 <div className="mb-2 flex items-center gap-2 text-sm font-semibold">
                   <ClipboardList className="h-4 w-4" />

@@ -20,7 +20,7 @@ import {
 } from "@/components/ui/alert-dialog"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { api } from "@/lib/api-client"
-import { formatDateForDisplay, formatReasonLabel } from "@/lib/utils"
+import { formatDateForDisplay, formatDateTimeForDisplay, formatReasonLabel } from "@/lib/utils"
 
 interface DoctorHistoryProps {
   doctorId: string
@@ -43,6 +43,12 @@ interface HistoryDetailRecord {
   treatment?: string
   notes?: string
   encounterDate?: string
+  bookedDate?: string
+  bookedTime?: string
+  appointmentStatus?: string
+  arrivedAt?: string
+  startedAt?: string
+  completedAt?: string
   prescriptionId?: string
   prescriptionDate?: string
   instructions?: string
@@ -171,6 +177,12 @@ export function DoctorHistory({ doctorId }: DoctorHistoryProps) {
         treatment: encounter?.treatment || "",
         notes: encounter?.notes || "",
         encounterDate: encounter?.encounterDate || appointment?.completedAt || appointment?.date || "",
+        bookedDate: appointment?.date || "",
+        bookedTime: appointment?.time || "",
+        appointmentStatus: appointment?.status || "",
+        arrivedAt: appointment?.checkInTime || appointment?.arrivedAt || "",
+        startedAt: appointment?.startedAt || "",
+        completedAt: appointment?.completedAt || "",
         prescriptionId: prescription?.id || "",
         prescriptionDate: prescription?.date || "",
         instructions: prescription?.instructions || "",
@@ -332,6 +344,35 @@ export function DoctorHistory({ doctorId }: DoctorHistoryProps) {
             </div>
           ) : activeDialog?.type === "diagnosis" ? (
             <div className="space-y-3 text-sm">
+              {(activeDetails.bookedDate || activeDetails.startedAt || activeDetails.completedAt) ? (
+                <div className="rounded-md border p-3">
+                  <div className="grid gap-3 md:grid-cols-2">
+                    <div>
+                      <p className="font-medium">Booked Slot</p>
+                      <p className="text-muted-foreground">
+                        {activeDetails.bookedDate ? formatDateForDisplay(activeDetails.bookedDate) : "-"}
+                        {activeDetails.bookedTime ? ` • ${activeDetails.bookedTime}` : ""}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="font-medium">Visit Status</p>
+                      <p className="text-muted-foreground">{activeDetails.appointmentStatus || "-"}</p>
+                    </div>
+                    <div>
+                      <p className="font-medium">Arrived</p>
+                      <p className="text-muted-foreground">{activeDetails.arrivedAt ? formatDateTimeForDisplay(activeDetails.arrivedAt) : "-"}</p>
+                    </div>
+                    <div>
+                      <p className="font-medium">Started</p>
+                      <p className="text-muted-foreground">{activeDetails.startedAt ? formatDateTimeForDisplay(activeDetails.startedAt) : "-"}</p>
+                    </div>
+                    <div>
+                      <p className="font-medium">Ended</p>
+                      <p className="text-muted-foreground">{activeDetails.completedAt ? formatDateTimeForDisplay(activeDetails.completedAt) : "-"}</p>
+                    </div>
+                  </div>
+                </div>
+              ) : null}
               <div>
                 <p className="font-medium">Chief Complaint</p>
                 <p className="text-muted-foreground">{activeDetails.chiefComplaint || "-"}</p>

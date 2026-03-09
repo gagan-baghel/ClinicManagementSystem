@@ -44,6 +44,9 @@ interface QueuePatient {
   reason: string
   priority: "Normal" | "Urgent"
   checkInTime: Date
+  arrivedAt?: Date | null
+  startedAt?: Date | null
+  completedAt?: Date | null
   status: "Scheduled" | "Arrived" | "InQueue" | "InProgress" | "OnHold" | "NoShow" | "Completed" | "Cancelled"
   doctorName?: string
   hasPrescription?: boolean
@@ -126,6 +129,9 @@ export function DoctorQueue({ doctorId, userRole }: DoctorQueueProps) {
           reason: apt.reason || "Consultation",
           priority: apt.priority || "Normal",
           checkInTime: new Date(apt.checkInTime || apt.date),
+          arrivedAt: apt.arrivedAt ? new Date(apt.arrivedAt) : null,
+          startedAt: apt.startedAt ? new Date(apt.startedAt) : null,
+          completedAt: apt.completedAt ? new Date(apt.completedAt) : null,
           status: apt.status,
           doctorName: apt.doctor?.name || doctorNames.get(apt.doctorId) || "Unknown",
           hasPrescription: Boolean(apt.encounter?.prescription?.id),
@@ -228,21 +234,31 @@ export function DoctorQueue({ doctorId, userRole }: DoctorQueueProps) {
   const currentDoctorPatient = useMemo(() => {
     if (userRole !== "doctor") return null
     const weighted = [...selectedDoctorQueue]
-      .filter((q) => q.status === "InProgress" || q.status === "InQueue" || q.status === "OnHold" || q.status === "Scheduled" || q.status === "Arrived")
+      .filter((q) => q.status === "InProgress" || q.status === "InQueue" || q.status === "OnHold" || q.status === "Arrived")
       .sort((a, b) => {
         const weight = (status: QueuePatient["status"]) =>
-          status === "InProgress" ? 0 : status === "InQueue" || status === "Arrived" || status === "OnHold" ? 1 : 2
+          status === "InProgress" ? 0 : status === "InQueue" ? 1 : status === "Arrived" ? 2 : 3
         const wA = weight(a.status)
         const wB = weight(b.status)
         if (wA !== wB) return wA - wB
-        return a.checkInTime.getTime() - b.checkInTime.getTime()
+        const timeA = a.checkInTime?.getTime?.() || a.arrivedAt?.getTime?.() || 0
+        const timeB = b.checkInTime?.getTime?.() || b.arrivedAt?.getTime?.() || 0
+        return timeA - timeB
       })
     return weighted[0] || null
   }, [selectedDoctorQueue, userRole])
   const waitingCount = selectedDoctorQueue.filter((item) => item.status === "Arrived" || item.status === "InQueue" || item.status === "OnHold").length
   const inProgressCount = selectedDoctorQueue.filter((item) => item.status === "InProgress").length
   const urgentCount = selectedDoctorQueue.filter((item) => item.priority === "Urgent").length
-  const displayedQueue = [...selectedDoctorQueue].sort((a, b) => a.checkInTime.getTime() - b.checkInTime.getTime())
+  const displayedQueue = [...selectedDoctorQueue]
+    .filter((patient) => userRole !== "doctor" || patient.status !== "Scheduled")
+    .sort((a, b) => {
+      const weight = (status: QueuePatient["status"]) =>
+        status === "InProgress" ? 0 : status === "InQueue" ? 1 : status === "Arrived" ? 2 : status === "OnHold" ? 3 : 4
+      const weightDelta = weight(a.status) - weight(b.status)
+      if (weightDelta !== 0) return weightDelta
+      return a.checkInTime.getTime() - b.checkInTime.getTime()
+    })
   const queueList =
     userRole === "doctor" && currentDoctorPatient
       ? displayedQueue.filter((patient) => patient.appointmentId !== currentDoctorPatient.appointmentId)
