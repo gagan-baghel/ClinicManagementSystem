@@ -7,6 +7,7 @@ import {
     canTransitionAppointmentStatus,
     isAppointmentStatus,
 } from "@/lib/workflow";
+import { billingService } from "@/services/billing-service";
 
 interface PaginationOptions {
     page?: number;
@@ -36,7 +37,8 @@ interface AppointmentUpdateOptions {
 
 const CLINIC_OPEN_MINUTES = 9 * 60;   // 09:00
 const CLINIC_CLOSE_MINUTES = 18 * 60; // 18:00
-const SLOT_MINUTES = 30;
+const SLOT_MINUTES = 15;
+const SLOT_CONFLICT_MESSAGE = "Doctor already has an appointment in this time slot";
 
 type DbExecutor = Prisma.TransactionClient | typeof db;
 
@@ -72,6 +74,20 @@ function isWithinClinicHours(minutes: number): boolean {
     return minutes >= CLINIC_OPEN_MINUTES && minutes < CLINIC_CLOSE_MINUTES;
 }
 
+function isUniqueConstraintError(error: unknown) {
+    return error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002";
+}
+
+function isWriteConflictError(error: unknown) {
+    return error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2034";
+}
+
+function assertSlotAligned(minutes: number) {
+    if (minutes % SLOT_MINUTES !== 0) {
+        throw new Error(`Appointment time must be in ${SLOT_MINUTES}-minute intervals`);
+    }
+}
+
 function getDayRange(date: Date) {
     const dayStart = new Date(date);
     dayStart.setHours(0, 0, 0, 0);
@@ -80,17 +96,46 @@ function getDayRange(date: Date) {
     return { dayStart, dayEnd };
 }
 
-async function getNextQueueToken(executor: DbExecutor, doctorId: string, date: Date) {
-    const { dayStart, dayEnd } = getDayRange(date);
-    const result = await executor.appointment.aggregate({
-        where: {
-            doctorId,
-            date: { gte: dayStart, lt: dayEnd },
-        },
-        _max: { queueToken: true },
-    });
+function formatDateKey(date: Date) {
+    const year = date.getFullYear();
+    const month = String(date.getMonth() + 1).padStart(2, "0");
+    const day = String(date.getDate()).padStart(2, "0");
+    return `${year}-${month}-${day}`;
+}
 
-    return (result._max.queueToken || 0) + 1;
+function buildAppointmentSlotKey(doctorId: string, date: Date, minutes: number) {
+    return `doctor:${doctorId}:day:${formatDateKey(date)}:minute:${String(minutes).padStart(4, "0")}`;
+}
+
+function deriveQueueToken(minutes: number) {
+    return Math.floor(minutes / SLOT_MINUTES) + 1;
+}
+
+function isLockManagedAppointmentStatus(status: string) {
+    return status !== "Cancelled" && status !== "NoShow";
+}
+
+async function acquireAppointmentSlotLock(executor: DbExecutor, doctorId: string, date: Date, minutes: number) {
+    try {
+        await executor.appointmentSlotLock.create({
+            data: {
+                key: buildAppointmentSlotKey(doctorId, date, minutes),
+            },
+        });
+    } catch (error) {
+        if (isUniqueConstraintError(error) || isWriteConflictError(error)) {
+            throw new Error(SLOT_CONFLICT_MESSAGE);
+        }
+        throw error;
+    }
+}
+
+async function releaseAppointmentSlotLock(executor: DbExecutor, doctorId: string, date: Date, minutes: number) {
+    await executor.appointmentSlotLock.deleteMany({
+        where: {
+            key: buildAppointmentSlotKey(doctorId, date, minutes),
+        },
+    });
 }
 
 async function recordStatusTransition(
@@ -157,66 +202,6 @@ function getStatusWeight(status: string) {
     if (status === "Arrived") return 2;
     if (status === "OnHold") return 3;
     return 4;
-}
-
-async function ensureDraftBillForCompletedEncounter(
-    executor: DbExecutor,
-    payload: {
-        patientId: string;
-        encounterId: string;
-        appointmentType: string;
-    }
-) {
-    const existingBill = await executor.bill.findFirst({
-        where: {
-            encounterId: payload.encounterId,
-            billStatus: { not: "VOID" },
-        },
-        select: { id: true },
-    });
-
-    if (existingBill) {
-        return;
-    }
-
-    const serviceCandidates = await executor.service.findMany({
-        where: { active: true },
-        orderBy: { name: "asc" },
-    });
-
-    const normalizedType = (payload.appointmentType || "consultation").toLowerCase();
-    const matchedService =
-        serviceCandidates.find((service) => service.name.toLowerCase().includes(normalizedType)) ||
-        serviceCandidates.find((service) => service.name.toLowerCase().includes("consult"));
-
-    const fallbackAmount = 500;
-    const amount = matchedService?.price ?? fallbackAmount;
-    const itemDescription = matchedService?.name || payload.appointmentType || "Consultation";
-
-    await executor.bill.create({
-        data: {
-            patientId: payload.patientId,
-            encounterId: payload.encounterId,
-            subtotal: amount,
-            tax: 0,
-            discount: 0,
-            totalAmount: amount,
-            paidAmount: 0,
-            balanceAmount: amount,
-            status: "Pending",
-            billStatus: "DRAFT",
-            paymentStatus: "UNPAID",
-            paymentMethod: "Cash",
-            items: {
-                create: [
-                    {
-                        description: itemDescription,
-                        amount,
-                    },
-                ],
-            },
-        },
-    });
 }
 
 export const appointmentService = {
@@ -321,6 +306,7 @@ export const appointmentService = {
         if (requestedMinutes === null) {
             throw new Error("Invalid appointment time format");
         }
+        assertSlotAligned(requestedMinutes);
 
         const isEmergencyOverride = Boolean(options?.allowOutsideWorkingHours);
         const isUrgent = (data.priority as string) === "Urgent";
@@ -358,7 +344,7 @@ export const appointmentService = {
         });
 
         if (hasConflict) {
-            throw new Error("Doctor already has an appointment in this time slot");
+            throw new Error(SLOT_CONFLICT_MESSAGE);
         }
 
         const patientId = data.patient?.connect?.id;
@@ -378,17 +364,21 @@ export const appointmentService = {
             }
         }
 
-        const queueToken = await getNextQueueToken(db, doctorId, appointmentDate);
+        const queueToken = deriveQueueToken(requestedMinutes);
 
-        return await db.appointment.create({
-            data: {
-                ...data,
-                status: "Scheduled",
-                queueToken,
-            },
-            include: {
-                patient: true,
-            },
+        return await db.$transaction(async (tx) => {
+            await acquireAppointmentSlotLock(tx, doctorId, appointmentDate, requestedMinutes);
+
+            return tx.appointment.create({
+                data: {
+                    ...data,
+                    status: "Scheduled",
+                    queueToken,
+                },
+                include: {
+                    patient: true,
+                },
+            });
         });
     },
 
@@ -406,6 +396,7 @@ export const appointmentService = {
                     date: true,
                     time: true,
                     priority: true,
+                    status: true,
                 },
             });
 
@@ -418,12 +409,23 @@ export const appointmentService = {
             const nextTime = data.time || existing.time;
             const nextPriority = (data.priority as string) || existing.priority;
 
+            if (Number.isNaN(nextDate.getTime())) {
+                throw new Error("Invalid appointment date");
+            }
+
             await assertDoctorAssignable(nextDoctorId);
 
             const nextMinutes = parseTimeToMinutes(nextTime);
             if (nextMinutes === null) {
                 throw new Error("Invalid appointment time format");
             }
+            assertSlotAligned(nextMinutes);
+
+            const existingMinutes = parseTimeToMinutes(existing.time);
+            if (existingMinutes === null) {
+                throw new Error("Existing appointment has invalid time format");
+            }
+            assertSlotAligned(existingMinutes);
 
             const isEmergencyOverride = Boolean(options?.allowOutsideWorkingHours);
             const isUrgent = nextPriority === "Urgent";
@@ -433,6 +435,12 @@ export const appointmentService = {
 
             if (!isWithinClinicHours(nextMinutes) && !(isEmergencyOverride && isUrgent)) {
                 throw new Error("Appointment is outside clinic working hours (09:00-18:00)");
+            }
+
+            const scheduledAt = new Date(nextDate);
+            scheduledAt.setHours(Math.floor(nextMinutes / 60), nextMinutes % 60, 0, 0);
+            if (scheduledAt.getTime() < Date.now() - 60_000) {
+                throw new Error("Appointment cannot be scheduled in the past");
             }
 
             const { dayStart, dayEnd } = getDayRange(nextDate);
@@ -456,8 +464,34 @@ export const appointmentService = {
             });
 
             if (hasConflict) {
-                throw new Error("Doctor already has an appointment in this time slot");
+                throw new Error(SLOT_CONFLICT_MESSAGE);
             }
+
+            const currentSlotKey = buildAppointmentSlotKey(existing.doctorId, existing.date, existingMinutes);
+            const nextSlotKey = buildAppointmentSlotKey(nextDoctorId, nextDate, nextMinutes);
+
+            return await db.$transaction(async (tx) => {
+                if (isLockManagedAppointmentStatus(existing.status) && currentSlotKey !== nextSlotKey) {
+                    await acquireAppointmentSlotLock(tx, nextDoctorId, nextDate, nextMinutes);
+                }
+
+                const updated = await tx.appointment.update({
+                    where: { id },
+                    data: {
+                        ...data,
+                        queueToken: deriveQueueToken(nextMinutes),
+                    },
+                    include: {
+                        patient: true,
+                    },
+                });
+
+                if (isLockManagedAppointmentStatus(existing.status) && currentSlotKey !== nextSlotKey) {
+                    await releaseAppointmentSlotLock(tx, existing.doctorId, existing.date, existingMinutes);
+                }
+
+                return updated;
+            });
         }
 
         return await db.appointment.update({
@@ -609,15 +643,19 @@ export const appointmentService = {
                 updateData.arrivedAt = now;
                 updateData.checkInTime = existing.checkInTime || now;
                 if (!existing.queueToken || existing.queueToken <= 0) {
-                    const queueToken = await getNextQueueToken(tx, existing.doctorId, existing.date);
-                    updateData.queueToken = queueToken;
+                    const existingMinutes = parseTimeToMinutes(existing.time);
+                    if (existingMinutes !== null) {
+                        updateData.queueToken = deriveQueueToken(existingMinutes);
+                    }
                 }
             } else if (nextStatus === "InQueue") {
                 updateData.inQueueAt = now;
                 updateData.checkInTime = existing.checkInTime || now;
                 if (!existing.queueToken || existing.queueToken <= 0) {
-                    const queueToken = await getNextQueueToken(tx, existing.doctorId, existing.date);
-                    updateData.queueToken = queueToken;
+                    const existingMinutes = parseTimeToMinutes(existing.time);
+                    if (existingMinutes !== null) {
+                        updateData.queueToken = deriveQueueToken(existingMinutes);
+                    }
                 }
             } else if (nextStatus === "InProgress") {
                 updateData.startedAt = now;
@@ -660,6 +698,13 @@ export const appointmentService = {
             transitionFromStatus = currentStatus;
             draftBillPayload = candidateDraftBillPayload;
 
+            if (nextStatus === "Cancelled" || nextStatus === "NoShow") {
+                const existingMinutes = parseTimeToMinutes(existing.time);
+                if (existingMinutes !== null) {
+                    await releaseAppointmentSlotLock(tx, existing.doctorId, existing.date, existingMinutes);
+                }
+            }
+
             return await tx.appointment.findUniqueOrThrow({
                 where: { id },
                 include: { patient: true },
@@ -671,7 +716,7 @@ export const appointmentService = {
 
         if (draftBillPayload) {
             try {
-                await ensureDraftBillForCompletedEncounter(db, draftBillPayload);
+                await billingService.ensureDraftForEncounter(draftBillPayload);
             } catch (error) {
                 // Do not fail status transitions because of downstream bill draft generation.
                 console.error("Failed to create draft bill after completion:", error);

@@ -16,6 +16,9 @@ interface BillFilter {
 
 type BillStatus = "DRAFT" | "FINAL" | "VOID";
 type PaymentStatus = "UNPAID" | "PARTIAL" | "PAID" | "REFUNDED";
+type DbExecutor = Prisma.TransactionClient | typeof db;
+
+const ACTIVE_BILL_CONFLICT_MESSAGE = "An active bill already exists for this encounter";
 
 function toLegacyStatus(billStatus: BillStatus, paymentStatus: PaymentStatus) {
     if (billStatus === "VOID") return "Voided";
@@ -35,7 +38,176 @@ function derivePaymentStatus(totalAmount: number, paidAmount: number, refundedAm
     return "PARTIAL";
 }
 
+function isUniqueConstraintError(error: unknown) {
+    return error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002";
+}
+
+function isWriteConflictError(error: unknown) {
+    return error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2034";
+}
+
+function buildEncounterBillingKey(encounterId: string) {
+    return `encounter:${encounterId}`;
+}
+
+async function acquireEncounterBillingLock(executor: DbExecutor, encounterId: string) {
+    try {
+        await executor.encounterBillingLock.create({
+            data: {
+                key: buildEncounterBillingKey(encounterId),
+            },
+        });
+    } catch (error) {
+        if (isUniqueConstraintError(error) || isWriteConflictError(error)) {
+            throw new Error(ACTIVE_BILL_CONFLICT_MESSAGE);
+        }
+        throw error;
+    }
+}
+
+async function releaseEncounterBillingLock(executor: DbExecutor, encounterId: string) {
+    await executor.encounterBillingLock.deleteMany({
+        where: {
+            key: buildEncounterBillingKey(encounterId),
+        },
+    });
+}
+
+async function findActiveBillByEncounter(executor: DbExecutor, encounterId: string) {
+    return executor.bill.findFirst({
+        where: {
+            encounterId,
+            billStatus: { not: "VOID" },
+        },
+        include: {
+            items: true,
+            patient: true,
+        },
+    });
+}
+
+async function hasActiveBillForEncounter(executor: DbExecutor, encounterId: string) {
+    return executor.bill.findFirst({
+        where: {
+            encounterId,
+            billStatus: { not: "VOID" },
+        },
+        select: {
+            id: true,
+        },
+    });
+}
+
+async function buildDraftBillLineItem(executor: DbExecutor, appointmentType: string) {
+    const serviceCandidates = await executor.service.findMany({
+        where: { active: true },
+        orderBy: { name: "asc" },
+    });
+
+    const normalizedType = (appointmentType || "consultation").toLowerCase();
+    const matchedService =
+        serviceCandidates.find((service) => service.name.toLowerCase().includes(normalizedType)) ||
+        serviceCandidates.find((service) => service.name.toLowerCase().includes("consult"));
+
+    const fallbackAmount = 500;
+
+    return {
+        description: matchedService?.name || appointmentType || "Consultation",
+        amount: matchedService?.price ?? fallbackAmount,
+    };
+}
+
 export const billingService = {
+    ensureDraftForEncounter: async (data: {
+        patientId: string;
+        encounterId: string;
+        appointmentType: string;
+    }) => {
+        const existing = await findActiveBillByEncounter(db, data.encounterId);
+        if (existing) {
+            return {
+                bill: existing,
+                created: false,
+            };
+        }
+
+        try {
+            return await db.$transaction(async (tx) => {
+                const encounter = await tx.encounter.findUnique({
+                    where: { id: data.encounterId },
+                    select: {
+                        id: true,
+                        patientId: true,
+                    },
+                });
+
+                if (!encounter) {
+                    throw new Error("Encounter not found for billing");
+                }
+
+                if (encounter.patientId !== data.patientId) {
+                    throw new Error("Patient does not match encounter");
+                }
+
+                const existingBill = await findActiveBillByEncounter(tx, data.encounterId);
+                if (existingBill) {
+                    return {
+                        bill: existingBill,
+                        created: false,
+                    };
+                }
+
+                await acquireEncounterBillingLock(tx, data.encounterId);
+
+                const item = await buildDraftBillLineItem(tx, data.appointmentType);
+                const bill = await tx.bill.create({
+                    data: {
+                        patientId: data.patientId,
+                        encounterId: data.encounterId,
+                        subtotal: item.amount,
+                        tax: 0,
+                        discount: 0,
+                        totalAmount: item.amount,
+                        paidAmount: 0,
+                        balanceAmount: item.amount,
+                        status: "Pending",
+                        billStatus: "DRAFT",
+                        paymentStatus: "UNPAID",
+                        paymentMethod: "Cash",
+                        items: {
+                            create: [
+                                {
+                                    description: item.description,
+                                    amount: item.amount,
+                                },
+                            ],
+                        },
+                    },
+                    include: {
+                        items: true,
+                        patient: true,
+                    },
+                });
+
+                return {
+                    bill,
+                    created: true,
+                };
+            });
+        } catch (error) {
+            if (error instanceof Error && error.message === ACTIVE_BILL_CONFLICT_MESSAGE) {
+                const existingBill = await findActiveBillByEncounter(db, data.encounterId);
+                if (existingBill) {
+                    return {
+                        bill: existingBill,
+                        created: false,
+                    };
+                }
+            }
+            throw error;
+        }
+    },
+
     create: async (data: {
         patientId: string;
         encounterId?: string;
@@ -49,6 +221,7 @@ export const billingService = {
         if (!data.encounterId) {
             throw new Error("Encounter ID is required for billing");
         }
+        const encounterId = data.encounterId;
 
         if (!data.items || data.items.length === 0) {
             throw new Error("Bill must contain at least one item");
@@ -67,34 +240,6 @@ export const billingService = {
 
         if (!isPaymentMethod(data.paymentMethod)) {
             throw new Error("Invalid payment method");
-        }
-
-        const encounter = await db.encounter.findUnique({
-            where: { id: data.encounterId },
-            select: {
-                id: true,
-                patientId: true,
-            },
-        });
-
-        if (!encounter) {
-            throw new Error("Encounter not found for billing");
-        }
-
-        if (encounter.patientId !== data.patientId) {
-            throw new Error("Patient does not match encounter");
-        }
-
-        const existing = await db.bill.findFirst({
-            where: {
-                encounterId: data.encounterId,
-                billStatus: { not: "VOID" },
-            },
-            select: { id: true },
-        });
-
-        if (existing) {
-            throw new Error("A bill already exists for this encounter");
         }
 
         const subtotal = normalizedItems.reduce((sum, item) => sum + item.amount, 0);
@@ -127,34 +272,59 @@ export const billingService = {
         const paymentStatus = derivePaymentStatus(totalAmount, paidAmount, refundedAmount);
         const billStatus: BillStatus = paidAmount > 0 ? "FINAL" : "DRAFT";
 
-        return await db.bill.create({
-            data: {
-                patientId: data.patientId,
-                encounterId: data.encounterId,
-                subtotal,
-                totalAmount,
-                tax,
-                discount,
-                paidAmount,
-                balanceAmount: totalAmount - paidAmount,
-                status: toLegacyStatus(billStatus, paymentStatus),
-                billStatus,
-                paymentStatus,
-                paymentMethod: data.paymentMethod,
-                refundedAmount,
-                paidAt: paymentStatus === "PAID" ? new Date() : null,
-                dueDate: data.dueDate,
-                items: {
-                    create: normalizedItems.map((item) => ({
-                        description: item.description,
-                        amount: item.amount,
-                    })),
+        return await db.$transaction(async (tx) => {
+            const encounter = await tx.encounter.findUnique({
+                where: { id: encounterId },
+                select: {
+                    id: true,
+                    patientId: true,
                 },
-            },
-            include: {
-                items: true,
-                patient: true,
-            },
+            });
+
+            if (!encounter) {
+                throw new Error("Encounter not found for billing");
+            }
+
+            if (encounter.patientId !== data.patientId) {
+                throw new Error("Patient does not match encounter");
+            }
+
+            const existing = await hasActiveBillForEncounter(tx, encounterId);
+            if (existing) {
+                throw new Error(ACTIVE_BILL_CONFLICT_MESSAGE);
+            }
+
+            await acquireEncounterBillingLock(tx, encounterId);
+
+            return tx.bill.create({
+                data: {
+                    patientId: data.patientId,
+                    encounterId,
+                    subtotal,
+                    totalAmount,
+                    tax,
+                    discount,
+                    paidAmount,
+                    balanceAmount: totalAmount - paidAmount,
+                    status: toLegacyStatus(billStatus, paymentStatus),
+                    billStatus,
+                    paymentStatus,
+                    paymentMethod: data.paymentMethod,
+                    refundedAmount,
+                    paidAt: paymentStatus === "PAID" ? new Date() : null,
+                    dueDate: data.dueDate,
+                    items: {
+                        create: normalizedItems.map((item) => ({
+                            description: item.description,
+                            amount: item.amount,
+                        })),
+                    },
+                },
+                include: {
+                    items: true,
+                    patient: true,
+                },
+            });
         });
     },
 
@@ -338,38 +508,46 @@ export const billingService = {
             throw new Error("Void reason is required");
         }
 
-        const existing = await db.bill.findUnique({ where: { id } });
-        if (!existing) {
-            throw new Error("Bill not found");
-        }
+        return await db.$transaction(async (tx) => {
+            const existing = await tx.bill.findUnique({ where: { id } });
+            if (!existing) {
+                throw new Error("Bill not found");
+            }
 
-        const existingBillStatus: BillStatus =
-            (existing.billStatus as BillStatus) ||
-            (Number(existing.paidAmount || 0) > 0 ? "FINAL" : "DRAFT");
-        const existingPaymentStatus: PaymentStatus =
-            (existing.paymentStatus as PaymentStatus) ||
-            derivePaymentStatus(existing.totalAmount, Number(existing.paidAmount || 0), Number(existing.refundedAmount || 0));
+            const existingBillStatus: BillStatus =
+                (existing.billStatus as BillStatus) ||
+                (Number(existing.paidAmount || 0) > 0 ? "FINAL" : "DRAFT");
+            const existingPaymentStatus: PaymentStatus =
+                (existing.paymentStatus as PaymentStatus) ||
+                derivePaymentStatus(existing.totalAmount, Number(existing.paidAmount || 0), Number(existing.refundedAmount || 0));
 
-        if (existingBillStatus === "VOID") {
-            throw new Error("Bill is already void");
-        }
+            if (existingBillStatus === "VOID") {
+                throw new Error("Bill is already void");
+            }
 
-        if (existingPaymentStatus === "PAID" || existingPaymentStatus === "PARTIAL") {
-            throw new Error("Refund payment before voiding this bill");
-        }
+            if (existingPaymentStatus === "PAID" || existingPaymentStatus === "PARTIAL") {
+                throw new Error("Refund payment before voiding this bill");
+            }
 
-        return await db.bill.update({
-            where: { id },
-            data: {
-                billStatus: "VOID",
-                status: "Voided",
-                voidReason,
-                voidedAt: new Date(),
-            },
-            include: {
-                patient: true,
-                items: true,
-            },
+            const updated = await tx.bill.update({
+                where: { id },
+                data: {
+                    billStatus: "VOID",
+                    status: "Voided",
+                    voidReason,
+                    voidedAt: new Date(),
+                },
+                include: {
+                    patient: true,
+                    items: true,
+                },
+            });
+
+            if (existing.encounterId) {
+                await releaseEncounterBillingLock(tx, existing.encounterId);
+            }
+
+            return updated;
         });
     },
 

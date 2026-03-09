@@ -203,9 +203,17 @@ export async function POST(request: NextRequest) {
         if (typeof error?.message === "string") {
             if (
                 error.message.includes("time slot") ||
+                error.message.includes("already scheduled")
+            ) {
+                return NextResponse.json(
+                    { error: error.message },
+                    { status: 409 }
+                );
+            }
+            if (
                 error.message.includes("working hours") ||
                 error.message.includes("time format") ||
-                error.message.includes("already scheduled") ||
+                error.message.includes("minute intervals") ||
                 error.message.includes("in the past") ||
                 error.message.includes("Emergency override") ||
                 error.message.includes("unavailable")
@@ -269,6 +277,12 @@ export async function PATCH(request: NextRequest) {
 
         if (typeof error?.message === "string") {
             if (error.message.includes("Status changed by another user")) {
+                return NextResponse.json(
+                    { error: error.message },
+                    { status: 409 }
+                );
+            }
+            if (error.message.includes("time slot")) {
                 return NextResponse.json(
                     { error: error.message },
                     { status: 409 }

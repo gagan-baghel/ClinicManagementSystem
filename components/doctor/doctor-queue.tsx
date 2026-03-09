@@ -776,80 +776,110 @@ export function DoctorQueue({ doctorId, userRole }: DoctorQueueProps) {
       )}
 
       <Dialog open={consultationOpen} onOpenChange={setConsultationOpen}>
-        <DialogContent className="max-w-5xl">
-          <DialogHeader>
-            <DialogTitle>Consultation Notes</DialogTitle>
-            <DialogDescription>
-              {consultationTarget ? `${consultationTarget.patientName} • Save findings before moving forward` : ""}
-            </DialogDescription>
+        <DialogContent className="left-0 top-0 h-[100dvh] max-h-[100dvh] w-screen max-w-none translate-x-0 translate-y-0 gap-0 overflow-hidden rounded-none border-0 p-0 shadow-none">
+          <DialogHeader className="border-b border-border/70 bg-background px-6 py-5 pr-16">
+            <div className="flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between">
+              <div className="space-y-1">
+                <DialogTitle className="text-2xl">Consultation</DialogTitle>
+              </div>
+              {consultationTarget ? (
+                <div className="grid gap-2 sm:grid-cols-2">
+                  <div className="rounded-2xl border border-border/70 bg-muted/30 px-4 py-3">
+                    <p className="text-[11px] font-medium uppercase tracking-[0.16em] text-muted-foreground">Patient</p>
+                    <p className="mt-1 text-sm font-semibold text-foreground">{consultationTarget.patientName}</p>
+                  </div>
+                  <div className="rounded-2xl border border-border/70 bg-muted/30 px-4 py-3">
+                    <p className="text-[11px] font-medium uppercase tracking-[0.16em] text-muted-foreground">Visit reason</p>
+                    <p className="mt-1 text-sm font-semibold text-foreground">{formatReasonLabel(consultationTarget.reason || "Consultation")}</p>
+                  </div>
+                </div>
+              ) : null}
+            </div>
           </DialogHeader>
 
           {consultationLoading ? (
-            <div className="flex items-center justify-center py-10 text-muted-foreground">
+            <div className="flex min-h-0 flex-1 items-center justify-center px-6 py-10 text-muted-foreground">
               <Loader2 className="mr-2 h-4 w-4 animate-spin" />
               Loading consultation details...
             </div>
           ) : (
-            <div className="grid gap-5 lg:grid-cols-[1.1fr_0.9fr]">
-              {consultationTarget ? (
-                <ClinicalInsightsCard
-                  patientId={consultationTarget.patientId}
-                  appointmentId={consultationTarget.appointmentId}
-                  title="AI Consultation Brief"
-                  description="Review the chart-ready AI brief, then apply the draft if it is useful."
-                  mode="compact"
-                  onApplyDraft={applyConsultationDraft}
-                />
-              ) : null}
+            <div className="grid min-h-0 flex-1 lg:grid-cols-[minmax(0,1.1fr)_minmax(420px,0.9fr)]">
+              <div className="min-h-0 overflow-y-auto bg-background">
+                <div className="space-y-6 px-6 py-6">
+                  <div className="space-y-2">
+                    <Label className="text-sm font-semibold">Chief Complaint</Label>
+                    <Textarea
+                      value={consultChiefComplaint}
+                      onChange={(e) => setConsultChiefComplaint(e.target.value)}
+                      placeholder="Describe the patient's main complaint and the immediate reason for this consultation"
+                      className="min-h-[160px] resize-y"
+                    />
+                  </div>
 
-              <div className="space-y-4">
-                <div className="space-y-2">
-                  <Label>Chief Complaint</Label>
-                  <Textarea
-                    value={consultChiefComplaint}
-                    onChange={(e) => setConsultChiefComplaint(e.target.value)}
-                    placeholder="Describe patient's main complaint"
-                  />
-                </div>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div className="grid gap-5 xl:grid-cols-2">
+                    <div className="space-y-2">
+                      <Label className="text-sm font-semibold">Examination</Label>
+                      <Textarea
+                        value={consultExamination}
+                        onChange={(e) => setConsultExamination(e.target.value)}
+                        placeholder="Vitals, physical examination findings, and relevant observations"
+                        className="min-h-[220px] resize-y"
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <Label className="text-sm font-semibold">Treatment Plan</Label>
+                      <Textarea
+                        value={consultTreatment}
+                        onChange={(e) => setConsultTreatment(e.target.value)}
+                        placeholder="Treatment plan, immediate steps, procedures, or supportive care"
+                        className="min-h-[220px] resize-y"
+                      />
+                    </div>
+                  </div>
+
                   <div className="space-y-2">
-                    <Label>Examination</Label>
+                    <Label className="text-sm font-semibold">Diagnosis / Findings *</Label>
                     <Textarea
-                      value={consultExamination}
-                      onChange={(e) => setConsultExamination(e.target.value)}
-                      placeholder="Vitals/examination notes"
+                      value={consultDiagnosis}
+                      onChange={(e) => setConsultDiagnosis(e.target.value)}
+                      placeholder="Write your findings, diagnosis, impression, or provisional assessment"
+                      className="min-h-[220px] resize-y"
                     />
                   </div>
+
                   <div className="space-y-2">
-                    <Label>Treatment</Label>
+                    <Label className="text-sm font-semibold">Clinical Notes</Label>
                     <Textarea
-                      value={consultTreatment}
-                      onChange={(e) => setConsultTreatment(e.target.value)}
-                      placeholder="Treatment plan"
+                      value={consultNotes}
+                      onChange={(e) => setConsultNotes(e.target.value)}
+                      placeholder="Additional notes, contextual details, patient-specific considerations, and chart comments"
+                      className="min-h-[220px] resize-y"
                     />
                   </div>
                 </div>
-                <div className="space-y-2">
-                  <Label>Diagnosis / Findings *</Label>
-                  <Textarea
-                    value={consultDiagnosis}
-                    onChange={(e) => setConsultDiagnosis(e.target.value)}
-                    placeholder="Write findings and diagnosis"
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label>Notes</Label>
-                  <Textarea
-                    value={consultNotes}
-                    onChange={(e) => setConsultNotes(e.target.value)}
-                    placeholder="Additional notes"
-                  />
+              </div>
+
+              <div className="min-h-0 overflow-y-auto border-t border-border/70 bg-muted/20 lg:border-l lg:border-t-0">
+                <div className="space-y-5 px-6 py-6">
+                  {consultationTarget ? (
+                    <ClinicalInsightsCard
+                      patientId={consultationTarget.patientId}
+                      appointmentId={consultationTarget.appointmentId}
+                      title="AI Consultation Brief"
+                      description=""
+                      mode="full"
+                      onApplyDraft={applyConsultationDraft}
+                    />
+                  ) : null}
                 </div>
               </div>
             </div>
           )}
 
-          <DialogFooter className="gap-2 sm:gap-2">
+          <DialogFooter className="gap-2 border-t border-border/70 px-6 py-4 sm:gap-2">
+            <Button variant="outline" onClick={() => setConsultationOpen(false)} disabled={consultationSaving}>
+              Back to queue
+            </Button>
             <Button variant="outline" onClick={() => saveConsultation("save")} disabled={consultationSaving || consultationLoading}>
               {consultationSaving ? "Saving..." : "Save Findings"}
             </Button>

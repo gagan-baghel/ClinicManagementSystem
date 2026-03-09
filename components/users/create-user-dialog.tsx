@@ -119,7 +119,7 @@ export function CreateUserDialog({ onUserCreated }: CreateUserDialogProps) {
             <DialogTrigger asChild>
                 <Button>Create Staff Account</Button>
             </DialogTrigger>
-            <DialogContent className="sm:max-w-[500px]">
+            <DialogContent className="sm:max-w-2xl">
                 <DialogHeader>
                     <DialogTitle>Create Staff Account</DialogTitle>
                     <DialogDescription>

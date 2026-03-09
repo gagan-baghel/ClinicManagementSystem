@@ -126,15 +126,15 @@ export function ClinicalInsightsCard({
   }, [patientId, appointmentId, admissionId]);
 
   return (
-    <Card className="border-blue-200/60 bg-blue-50/30">
+    <Card className="border-border/70 bg-background text-foreground shadow-sm">
       <CardHeader className="pb-4">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div>
-            <CardTitle className="flex items-center gap-2">
-              <Brain className="h-5 w-5 text-blue-700" />
+            <CardTitle className="flex items-center gap-2 text-foreground">
+              <Brain className="h-5 w-5 text-primary" />
               {title}
             </CardTitle>
-            <CardDescription>{description}</CardDescription>
+            {description ? <CardDescription>{description}</CardDescription> : null}
           </div>
           <div className="flex flex-wrap gap-2">
             {data && onApplyDraft ? (
@@ -151,11 +151,11 @@ export function ClinicalInsightsCard({
         </div>
       </CardHeader>
       <CardContent className="space-y-4">
-        <Alert className="border-amber-300/70 bg-amber-50">
-          <ShieldAlert className="h-4 w-4 text-amber-700" />
+        <Alert className="border-amber-500/30 bg-amber-500/10 text-foreground">
+          <ShieldAlert className="h-4 w-4 text-amber-500" />
           <AlertTitle>Advisory only</AlertTitle>
           <AlertDescription>
-            AI output is a suggestion layer, not a final diagnosis. Doctors must review and confirm all clinical decisions.
+            AI suggestions only. Doctor review required.
           </AlertDescription>
         </Alert>
 
@@ -165,7 +165,10 @@ export function ClinicalInsightsCard({
             Generating AI insight from patient context...
           </div>
         ) : error ? (
-          <Alert variant={aiNeedsSetup ? "default" : "destructive"}>
+          <Alert
+            variant={aiNeedsSetup ? "default" : "destructive"}
+            className={aiNeedsSetup ? "border-border/70 bg-muted/40 text-foreground" : undefined}
+          >
             <AlertTriangle className="h-4 w-4" />
             <AlertTitle>{aiNeedsSetup ? "AI assistant setup required" : "AI insight unavailable"}</AlertTitle>
             <AlertDescription>
@@ -177,7 +180,7 @@ export function ClinicalInsightsCard({
         ) : data ? (
           <>
             <div className="grid gap-3 lg:grid-cols-[0.9fr_1.1fr]">
-              <div className="rounded-lg border bg-background/80 p-4">
+              <div className="rounded-lg border border-border/70 bg-background p-4">
                 <div className="flex items-center gap-2">
                   <p className="text-sm font-medium">Doctor brief</p>
                   <Badge variant={toneForTriage(data.triageLevel)}>{data.triageLevel}</Badge>
@@ -187,9 +190,9 @@ export function ClinicalInsightsCard({
                 <p className="mt-3 text-xs text-muted-foreground">{data.confidenceNote}</p>
               </div>
 
-              <div className="rounded-lg border bg-background/80 p-4">
+              <div className="rounded-lg border border-border/70 bg-background p-4">
                 <div className="flex items-center gap-2 text-sm font-medium">
-                  <ClipboardCheck className="h-4 w-4 text-blue-700" />
+                  <ClipboardCheck className="h-4 w-4 text-primary" />
                   Immediate doctor checklist
                 </div>
                 <div className="mt-3 space-y-2">
@@ -210,7 +213,7 @@ export function ClinicalInsightsCard({
                 <p className="mb-2 text-sm font-semibold">Suggested tests or orders</p>
                 <div className="space-y-2">
                   {data.suggestedOrders.length > 0 ? data.suggestedOrders.map((item, index) => (
-                    <div key={`${item.order}-${index}`} className="rounded-lg border bg-background p-3">
+                    <div key={`${item.order}-${index}`} className="rounded-lg border border-border/70 bg-background p-3">
                       <div className="flex items-center gap-2">
                         <span className="font-medium text-sm">{item.order}</span>
                         <Badge variant={toneForPriority(item.priority)}>{item.priority}</Badge>
@@ -309,7 +312,7 @@ export function ClinicalInsightsCard({
                   <p className="mb-2 text-sm font-semibold">Red flags</p>
                   <div className="space-y-2">
                     {data.redFlags.length > 0 ? data.redFlags.map((item, index) => (
-                      <div key={`${item}-${index}`} className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">
+                      <div key={`${item}-${index}`} className="rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-200 dark:text-red-100">
                         {item}
                       </div>
                     )) : (

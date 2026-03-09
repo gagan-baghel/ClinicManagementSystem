@@ -246,6 +246,14 @@ export function AdmissionsWorkspace({ user }: AdmissionsWorkspaceProps) {
     () => admissions.find((entry) => entry.id === selectedAdmissionId) || null,
     [admissions, selectedAdmissionId],
   );
+  const selectedCreatePatient = useMemo(
+    () => patientOptions.find((entry) => entry.id === createForm.patientId) || null,
+    [createForm.patientId, patientOptions],
+  );
+  const selectedCreateDoctor = useMemo(
+    () => doctorOptions.find((entry) => entry.id === createForm.doctorId) || null,
+    [createForm.doctorId, doctorOptions],
+  );
 
   const admissionCounts = useMemo(() => ({
     total: admissions.filter((entry) => entry.status !== "Discharged").length,
@@ -766,172 +774,240 @@ export function AdmissionsWorkspace({ user }: AdmissionsWorkspaceProps) {
       </div>
 
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
-        <DialogContent className="max-w-3xl">
-          <DialogHeader>
+        <DialogContent className="max-h-[88vh] max-w-6xl overflow-hidden p-0">
+          <DialogHeader className="border-b border-border/70 px-6 py-5">
             <DialogTitle>Admit Patient</DialogTitle>
             <DialogDescription>Create an admission record linked to the existing patient profile.</DialogDescription>
           </DialogHeader>
-          <div className="grid gap-4 md:grid-cols-2">
-            <div className="space-y-2">
-              <Label>Patient</Label>
-              <Select value={createForm.patientId} onValueChange={(value) => setCreateForm((prev) => ({ ...prev, patientId: value }))}>
-                <SelectTrigger>
-                  <SelectValue placeholder="Select patient" />
-                </SelectTrigger>
-                <SelectContent>
-                  {patientOptions.map((entry) => (
-                    <SelectItem key={entry.id} value={entry.id}>
-                      {entry.name} • {entry.age}Y • {entry.phone}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+          <div className="grid max-h-[calc(88vh-154px)] gap-0 lg:grid-cols-[1.2fr_0.8fr]">
+            <div className="overflow-y-auto px-6 py-5">
+              <div className="grid gap-4 md:grid-cols-2">
+                <div className="space-y-2">
+                  <Label>Patient</Label>
+                  <Select value={createForm.patientId} onValueChange={(value) => setCreateForm((prev) => ({ ...prev, patientId: value }))}>
+                    <SelectTrigger>
+                      <SelectValue placeholder="Select patient" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {patientOptions.map((entry) => (
+                        <SelectItem key={entry.id} value={entry.id}>
+                          {entry.name} • {entry.age}Y • {entry.phone}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-2">
+                  <Label>Assigned doctor</Label>
+                  <Select value={createForm.doctorId} onValueChange={(value) => setCreateForm((prev) => ({ ...prev, doctorId: value }))}>
+                    <SelectTrigger>
+                      <SelectValue placeholder="Select doctor" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {doctorOptions.map((entry) => (
+                        <SelectItem key={entry.id} value={entry.id}>
+                          {entry.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-2 md:col-span-2">
+                  <Label>Reason for admission</Label>
+                  <Textarea value={createForm.reason} onChange={(event) => setCreateForm((prev) => ({ ...prev, reason: event.target.value }))} rows={4} />
+                </div>
+                <div className="space-y-2 md:col-span-2">
+                  <Label>Symptoms</Label>
+                  <Textarea
+                    value={createForm.symptoms}
+                    onChange={(event) => setCreateForm((prev) => ({ ...prev, symptoms: event.target.value }))}
+                    placeholder="Comma or line-separated symptoms"
+                    rows={4}
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label>Severity</Label>
+                  <Select value={createForm.severity} onValueChange={(value) => setCreateForm((prev) => ({ ...prev, severity: value }))}>
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="Critical">Critical</SelectItem>
+                      <SelectItem value="Moderate">Moderate</SelectItem>
+                      <SelectItem value="Stable">Stable</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-2">
+                  <Label>Monitoring frequency</Label>
+                  <Input value={createForm.monitoringFrequency} onChange={(event) => setCreateForm((prev) => ({ ...prev, monitoringFrequency: event.target.value }))} placeholder="Every 4 hours" />
+                </div>
+                <div className="space-y-2">
+                  <Label>Room number</Label>
+                  <Input value={createForm.roomNumber} onChange={(event) => setCreateForm((prev) => ({ ...prev, roomNumber: event.target.value }))} />
+                </div>
+                <div className="space-y-2">
+                  <Label>Bed number</Label>
+                  <Input value={createForm.bedNumber} onChange={(event) => setCreateForm((prev) => ({ ...prev, bedNumber: event.target.value }))} />
+                </div>
+                <div className="space-y-2">
+                  <Label>Next checkup</Label>
+                  <Input type="datetime-local" value={createForm.nextCheckupAt} onChange={(event) => setCreateForm((prev) => ({ ...prev, nextCheckupAt: event.target.value }))} />
+                </div>
+                <div className="space-y-2">
+                  <Label>Follow-up</Label>
+                  <Input type="datetime-local" value={createForm.followUpDate} onChange={(event) => setCreateForm((prev) => ({ ...prev, followUpDate: event.target.value }))} />
+                </div>
+                <div className="space-y-2 md:col-span-2">
+                  <Label>Scheduled procedure</Label>
+                  <Input value={createForm.scheduledProcedure} onChange={(event) => setCreateForm((prev) => ({ ...prev, scheduledProcedure: event.target.value }))} />
+                </div>
+                <div className="space-y-2 md:col-span-2">
+                  <Label>Care plan / latest health update</Label>
+                  <Textarea value={createForm.latestHealthUpdate} onChange={(event) => setCreateForm((prev) => ({ ...prev, latestHealthUpdate: event.target.value }))} rows={4} />
+                </div>
+              </div>
             </div>
-            <div className="space-y-2">
-              <Label>Assigned doctor</Label>
-              <Select value={createForm.doctorId} onValueChange={(value) => setCreateForm((prev) => ({ ...prev, doctorId: value }))}>
-                <SelectTrigger>
-                  <SelectValue placeholder="Select doctor" />
-                </SelectTrigger>
-                <SelectContent>
-                  {doctorOptions.map((entry) => (
-                    <SelectItem key={entry.id} value={entry.id}>
-                      {entry.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-2 md:col-span-2">
-              <Label>Reason for admission</Label>
-              <Textarea value={createForm.reason} onChange={(event) => setCreateForm((prev) => ({ ...prev, reason: event.target.value }))} rows={3} />
-            </div>
-            <div className="space-y-2 md:col-span-2">
-              <Label>Symptoms</Label>
-              <Textarea
-                value={createForm.symptoms}
-                onChange={(event) => setCreateForm((prev) => ({ ...prev, symptoms: event.target.value }))}
-                placeholder="Comma or line-separated symptoms"
-                rows={3}
-              />
-            </div>
-            <div className="space-y-2">
-              <Label>Severity</Label>
-              <Select value={createForm.severity} onValueChange={(value) => setCreateForm((prev) => ({ ...prev, severity: value }))}>
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="Critical">Critical</SelectItem>
-                  <SelectItem value="Moderate">Moderate</SelectItem>
-                  <SelectItem value="Stable">Stable</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-2">
-              <Label>Monitoring frequency</Label>
-              <Input value={createForm.monitoringFrequency} onChange={(event) => setCreateForm((prev) => ({ ...prev, monitoringFrequency: event.target.value }))} placeholder="Every 4 hours" />
-            </div>
-            <div className="space-y-2">
-              <Label>Room number</Label>
-              <Input value={createForm.roomNumber} onChange={(event) => setCreateForm((prev) => ({ ...prev, roomNumber: event.target.value }))} />
-            </div>
-            <div className="space-y-2">
-              <Label>Bed number</Label>
-              <Input value={createForm.bedNumber} onChange={(event) => setCreateForm((prev) => ({ ...prev, bedNumber: event.target.value }))} />
-            </div>
-            <div className="space-y-2">
-              <Label>Next checkup</Label>
-              <Input type="datetime-local" value={createForm.nextCheckupAt} onChange={(event) => setCreateForm((prev) => ({ ...prev, nextCheckupAt: event.target.value }))} />
-            </div>
-            <div className="space-y-2">
-              <Label>Follow-up</Label>
-              <Input type="datetime-local" value={createForm.followUpDate} onChange={(event) => setCreateForm((prev) => ({ ...prev, followUpDate: event.target.value }))} />
-            </div>
-            <div className="space-y-2 md:col-span-2">
-              <Label>Scheduled procedure</Label>
-              <Input value={createForm.scheduledProcedure} onChange={(event) => setCreateForm((prev) => ({ ...prev, scheduledProcedure: event.target.value }))} />
-            </div>
-            <div className="space-y-2 md:col-span-2">
-              <Label>Care plan / latest health update</Label>
-              <Textarea value={createForm.latestHealthUpdate} onChange={(event) => setCreateForm((prev) => ({ ...prev, latestHealthUpdate: event.target.value }))} rows={3} />
-            </div>
+            <aside className="overflow-y-auto border-t border-border/70 bg-muted/20 px-6 py-5 lg:border-l lg:border-t-0">
+              <div className="space-y-4 lg:sticky lg:top-0">
+                <div className="rounded-xl border border-border/70 bg-background/90 p-4">
+                  <p className="text-sm font-semibold text-foreground">Admission preview</p>
+                  <div className="mt-3 space-y-2 text-sm text-muted-foreground">
+                    <div className="flex justify-between gap-3">
+                      <span>Patient</span>
+                      <span className="text-right font-medium text-foreground">{selectedCreatePatient?.name || "Not selected"}</span>
+                    </div>
+                    <div className="flex justify-between gap-3">
+                      <span>Assigned doctor</span>
+                      <span className="text-right font-medium text-foreground">{selectedCreateDoctor?.name || "Not selected"}</span>
+                    </div>
+                    <div className="flex justify-between gap-3">
+                      <span>Severity</span>
+                      <span className="text-right font-medium text-foreground">{createForm.severity}</span>
+                    </div>
+                    <div className="flex justify-between gap-3">
+                      <span>Symptoms entered</span>
+                      <span className="text-right font-medium text-foreground">{splitSymptoms(createForm.symptoms).length}</span>
+                    </div>
+                  </div>
+                </div>
+                <div className="rounded-xl border border-border/70 bg-background/90 p-4 text-sm text-muted-foreground">
+                  Keep the operational fields complete before saving so the doctor sees room, severity, and monitoring expectations immediately.
+                </div>
+              </div>
+            </aside>
           </div>
-          <div className="flex justify-end gap-2">
-            <Button variant="outline" onClick={() => setCreateOpen(false)}>Cancel</Button>
-            <Button onClick={createAdmission} disabled={saving}>
-              {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-              Create Admission
-            </Button>
+          <div className="border-t border-border/70 bg-background/95 px-6 py-4 backdrop-blur supports-[backdrop-filter]:bg-background/80">
+            <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+              <Button variant="outline" onClick={() => setCreateOpen(false)}>Cancel</Button>
+              <Button onClick={createAdmission} disabled={saving}>
+                {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+                Create Admission
+              </Button>
+            </div>
           </div>
         </DialogContent>
       </Dialog>
 
       <Dialog open={updateOpen} onOpenChange={setUpdateOpen}>
-        <DialogContent className="max-w-3xl">
-          <DialogHeader>
+        <DialogContent className="max-h-[88vh] max-w-6xl overflow-hidden p-0">
+          <DialogHeader className="border-b border-border/70 px-6 py-5">
             <DialogTitle>Update Admission</DialogTitle>
             <DialogDescription>Adjust severity, status, and latest operational notes for the selected patient.</DialogDescription>
           </DialogHeader>
-          <div className="grid gap-4 md:grid-cols-2">
-            <div className="space-y-2">
-              <Label>Status</Label>
-              <Select value={updateForm.status} onValueChange={(value) => setUpdateForm((prev) => ({ ...prev, status: value }))}>
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="Admitted">Admitted</SelectItem>
-                  <SelectItem value="UnderObservation">Under observation</SelectItem>
-                  <SelectItem value="ReadyForDischarge">Ready for discharge</SelectItem>
-                  <SelectItem value="Discharged">Discharged</SelectItem>
-                </SelectContent>
-              </Select>
+          <div className="grid max-h-[calc(88vh-154px)] gap-0 lg:grid-cols-[1.1fr_0.9fr]">
+            <div className="overflow-y-auto px-6 py-5">
+              <div className="grid gap-4 md:grid-cols-2">
+                <div className="space-y-2">
+                  <Label>Status</Label>
+                  <Select value={updateForm.status} onValueChange={(value) => setUpdateForm((prev) => ({ ...prev, status: value }))}>
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="Admitted">Admitted</SelectItem>
+                      <SelectItem value="UnderObservation">Under observation</SelectItem>
+                      <SelectItem value="ReadyForDischarge">Ready for discharge</SelectItem>
+                      <SelectItem value="Discharged">Discharged</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-2">
+                  <Label>Severity</Label>
+                  <Select value={updateForm.severity} onValueChange={(value) => setUpdateForm((prev) => ({ ...prev, severity: value }))}>
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="Critical">Critical</SelectItem>
+                      <SelectItem value="Moderate">Moderate</SelectItem>
+                      <SelectItem value="Stable">Stable</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-2 md:col-span-2">
+                  <Label>Latest health update</Label>
+                  <Textarea value={updateForm.latestHealthUpdate} onChange={(event) => setUpdateForm((prev) => ({ ...prev, latestHealthUpdate: event.target.value }))} rows={4} />
+                </div>
+                <div className="space-y-2 md:col-span-2">
+                  <Label>Doctor notes</Label>
+                  <Textarea value={updateForm.latestDoctorNotes} onChange={(event) => setUpdateForm((prev) => ({ ...prev, latestDoctorNotes: event.target.value }))} rows={4} />
+                </div>
+                <div className="space-y-2 md:col-span-2">
+                  <Label>Test summary</Label>
+                  <Textarea value={updateForm.latestTestsSummary} onChange={(event) => setUpdateForm((prev) => ({ ...prev, latestTestsSummary: event.target.value }))} rows={4} />
+                </div>
+                <div className="space-y-2 md:col-span-2">
+                  <Label>Scheduled procedure</Label>
+                  <Input value={updateForm.scheduledProcedure} onChange={(event) => setUpdateForm((prev) => ({ ...prev, scheduledProcedure: event.target.value }))} />
+                </div>
+                <div className="space-y-2">
+                  <Label>Next checkup</Label>
+                  <Input type="datetime-local" value={updateForm.nextCheckupAt} onChange={(event) => setUpdateForm((prev) => ({ ...prev, nextCheckupAt: event.target.value }))} />
+                </div>
+                <div className="space-y-2">
+                  <Label>Follow-up</Label>
+                  <Input type="datetime-local" value={updateForm.followUpDate} onChange={(event) => setUpdateForm((prev) => ({ ...prev, followUpDate: event.target.value }))} />
+                </div>
+              </div>
             </div>
-            <div className="space-y-2">
-              <Label>Severity</Label>
-              <Select value={updateForm.severity} onValueChange={(value) => setUpdateForm((prev) => ({ ...prev, severity: value }))}>
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="Critical">Critical</SelectItem>
-                  <SelectItem value="Moderate">Moderate</SelectItem>
-                  <SelectItem value="Stable">Stable</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-2 md:col-span-2">
-              <Label>Latest health update</Label>
-              <Textarea value={updateForm.latestHealthUpdate} onChange={(event) => setUpdateForm((prev) => ({ ...prev, latestHealthUpdate: event.target.value }))} rows={3} />
-            </div>
-            <div className="space-y-2 md:col-span-2">
-              <Label>Doctor notes</Label>
-              <Textarea value={updateForm.latestDoctorNotes} onChange={(event) => setUpdateForm((prev) => ({ ...prev, latestDoctorNotes: event.target.value }))} rows={3} />
-            </div>
-            <div className="space-y-2 md:col-span-2">
-              <Label>Test summary</Label>
-              <Textarea value={updateForm.latestTestsSummary} onChange={(event) => setUpdateForm((prev) => ({ ...prev, latestTestsSummary: event.target.value }))} rows={3} />
-            </div>
-            <div className="space-y-2 md:col-span-2">
-              <Label>Scheduled procedure</Label>
-              <Input value={updateForm.scheduledProcedure} onChange={(event) => setUpdateForm((prev) => ({ ...prev, scheduledProcedure: event.target.value }))} />
-            </div>
-            <div className="space-y-2">
-              <Label>Next checkup</Label>
-              <Input type="datetime-local" value={updateForm.nextCheckupAt} onChange={(event) => setUpdateForm((prev) => ({ ...prev, nextCheckupAt: event.target.value }))} />
-            </div>
-            <div className="space-y-2">
-              <Label>Follow-up</Label>
-              <Input type="datetime-local" value={updateForm.followUpDate} onChange={(event) => setUpdateForm((prev) => ({ ...prev, followUpDate: event.target.value }))} />
-            </div>
+            <aside className="overflow-y-auto border-t border-border/70 bg-muted/20 px-6 py-5 lg:border-l lg:border-t-0">
+              <div className="space-y-4 lg:sticky lg:top-0">
+                <div className="rounded-xl border border-border/70 bg-background/90 p-4">
+                  <p className="text-sm font-semibold text-foreground">Selected admission</p>
+                  <div className="mt-3 space-y-2 text-sm text-muted-foreground">
+                    <div className="flex justify-between gap-3">
+                      <span>Patient</span>
+                      <span className="text-right font-medium text-foreground">{selectedAdmission?.patient.name || "-"}</span>
+                    </div>
+                    <div className="flex justify-between gap-3">
+                      <span>Doctor</span>
+                      <span className="text-right font-medium text-foreground">{selectedAdmission?.doctor.name || "-"}</span>
+                    </div>
+                    <div className="flex justify-between gap-3">
+                      <span>Current status</span>
+                      <span className="text-right font-medium text-foreground">{selectedAdmission?.status || "-"}</span>
+                    </div>
+                    <div className="flex justify-between gap-3">
+                      <span>Current severity</span>
+                      <span className="text-right font-medium text-foreground">{selectedAdmission?.severity || "-"}</span>
+                    </div>
+                  </div>
+                </div>
+                <div className="rounded-xl border border-border/70 bg-background/90 p-4 text-sm text-muted-foreground">
+                  Update the core operational details here so the doctor dashboard and admission board stay synchronized.
+                </div>
+              </div>
+            </aside>
           </div>
-          <div className="flex justify-end gap-2">
-            <Button variant="outline" onClick={() => setUpdateOpen(false)}>Cancel</Button>
-            <Button onClick={updateAdmission} disabled={saving}>
-              {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-              Save Admission Changes
-            </Button>
+          <div className="border-t border-border/70 bg-background/95 px-6 py-4 backdrop-blur supports-[backdrop-filter]:bg-background/80">
+            <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+              <Button variant="outline" onClick={() => setUpdateOpen(false)}>Cancel</Button>
+              <Button onClick={updateAdmission} disabled={saving}>
+                {saving ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+                Save Admission Changes
+              </Button>
+            </div>
           </div>
         </DialogContent>
       </Dialog>

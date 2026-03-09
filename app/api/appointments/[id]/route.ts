@@ -149,10 +149,16 @@ export async function PATCH(
                     { status: 409 }
                 );
             }
+            if (error.message.includes("time slot")) {
+                return NextResponse.json(
+                    { error: error.message },
+                    { status: 409 }
+                );
+            }
             if (
-                error.message.includes("time slot") ||
                 error.message.includes("working hours") ||
                 error.message.includes("time format") ||
+                error.message.includes("minute intervals") ||
                 error.message.includes("in the past") ||
                 error.message.includes("Emergency override") ||
                 error.message.includes("unavailable") ||

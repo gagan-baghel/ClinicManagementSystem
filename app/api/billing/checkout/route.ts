@@ -52,67 +52,43 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const existingBill = await db.bill.findFirst({
-      where: {
-        encounterId,
-        billStatus: { not: "VOID" },
-      },
-      include: { items: true, patient: true },
-    });
-
-    if (existingBill) {
-      return NextResponse.json({ bill: existingBill, created: false });
-    }
-
-    const serviceCandidates = await db.service.findMany({ where: { active: true }, orderBy: { name: "asc" } });
-    const normalizedType = (appointment.type || "consultation").toLowerCase();
-
-    const matchedService =
-      serviceCandidates.find((s) => s.name.toLowerCase().includes(normalizedType)) ||
-      serviceCandidates.find((s) => s.name.toLowerCase().includes("consult"));
-
-    const fallbackAmount = 500;
-    const itemDescription = matchedService
-      ? matchedService.name
-      : `${appointment.type || "Consultation"}`;
-
-    const bill = await billingService.create({
+    const { bill, created } = await billingService.ensureDraftForEncounter({
       patientId: appointment.patientId,
       encounterId,
-      items: [
-        {
-          description: itemDescription,
-          amount: matchedService?.price ?? fallbackAmount,
-        },
-      ],
-      tax: 0,
-      discount: 0,
-      paymentMethod: "Cash",
-      paidAmount: 0,
+      appointmentType: appointment.type || "Consultation",
     });
 
-    await db.auditLog.create({
-      data: {
-        userId: authResult.user.id,
-        action: "CREATE",
-        entityType: "Bill",
-        entityId: bill.id,
-        changes: {
-          after: {
-            patientId: bill.patientId,
-            totalAmount: bill.totalAmount,
-            sourceAppointmentId: appointmentId,
-            autoDraft: true,
+    if (created) {
+      await db.auditLog.create({
+        data: {
+          userId: authResult.user.id,
+          action: "CREATE",
+          entityType: "Bill",
+          entityId: bill.id,
+          changes: {
+            after: {
+              patientId: bill.patientId,
+              totalAmount: bill.totalAmount,
+              sourceAppointmentId: appointmentId,
+              autoDraft: true,
+            },
           },
+          ipAddress: getClientIp(request),
+          userAgent: getUserAgent(request),
         },
-        ipAddress: getClientIp(request),
-        userAgent: getUserAgent(request),
-      },
-    });
+      });
+    }
 
-    return NextResponse.json({ bill, created: true }, { status: 201 });
-  } catch (error) {
+    return NextResponse.json({ bill, created }, { status: created ? 201 : 200 });
+  } catch (error: any) {
     console.error("Billing checkout error:", error);
+    if (typeof error?.message === "string" && (
+      error.message.includes("active bill") ||
+      error.message.includes("Encounter") ||
+      error.message.includes("Patient does not match")
+    )) {
+      return NextResponse.json({ error: error.message }, { status: error.message.includes("active bill") ? 409 : 400 });
+    }
     return NextResponse.json({ error: "Failed to create checkout bill" }, { status: 500 });
   }
 }

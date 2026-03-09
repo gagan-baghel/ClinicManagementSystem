@@ -75,6 +75,7 @@ interface AppointmentManagementProps {
 
 const CLINIC_OPEN_HOUR = 9
 const CLINIC_CLOSE_HOUR = 18
+const APPOINTMENT_SLOT_MINUTES = 15
 
 function toLocalDateYYYYMMDD(date: Date) {
   const year = date.getFullYear()
@@ -92,7 +93,7 @@ function toTimeHHMM(date: Date) {
 function getNextClinicSlot(now = new Date()) {
   const slot = new Date(now)
   slot.setSeconds(0, 0)
-  const roundedMinutes = Math.ceil(slot.getMinutes() / 5) * 5
+  const roundedMinutes = Math.ceil(slot.getMinutes() / APPOINTMENT_SLOT_MINUTES) * APPOINTMENT_SLOT_MINUTES
   slot.setMinutes(roundedMinutes)
 
   if (slot.getHours() < CLINIC_OPEN_HOUR) {
@@ -108,7 +109,7 @@ function getNextClinicSlot(now = new Date()) {
   }
 }
 
-function getClinicTimeOptions(stepMinutes = 5) {
+function getClinicTimeOptions(stepMinutes = APPOINTMENT_SLOT_MINUTES) {
   const options: string[] = []
   for (let hour = CLINIC_OPEN_HOUR; hour < CLINIC_CLOSE_HOUR; hour++) {
     for (let minute = 0; minute < 60; minute += stepMinutes) {
@@ -175,7 +176,11 @@ export function AppointmentManagement({ user }: AppointmentManagementProps) {
   const [quickPhone, setQuickPhone] = useState("")
   const [quickAge, setQuickAge] = useState("30")
   const [quickGender, setQuickGender] = useState<"Male" | "Female" | "Other">("Male")
-  const clinicTimeOptions = useMemo(() => getClinicTimeOptions(5), [])
+  const clinicTimeOptions = useMemo(() => getClinicTimeOptions(), [])
+  const selectedDoctorOption = useMemo(
+    () => doctors.find((doctor) => doctor.id === selectedDoctor) || null,
+    [doctors, selectedDoctor],
+  )
   const didAutoAlignDateRef = useRef(false)
 
   const fetchDoctors = useCallback(async () => {
@@ -593,143 +598,183 @@ export function AppointmentManagement({ user }: AppointmentManagementProps) {
                 New Appointment
               </Button>
             </DialogTrigger>
-            <DialogContent className="max-w-md max-h-[90vh] overflow-y-auto">
-              <DialogHeader>
+            <DialogContent className="max-h-[88vh] max-w-5xl overflow-hidden p-0">
+              <DialogHeader className="border-b border-border/70 px-6 py-5">
                 <DialogTitle>Schedule New Appointment</DialogTitle>
-                <DialogDescription>Assign patient to a doctor</DialogDescription>
+                <DialogDescription>Assign patient to a doctor and keep the visit flow ready for check-in.</DialogDescription>
               </DialogHeader>
-              <div className="space-y-4">
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between">
-                    <Label>Patient *</Label>
-                    <label className="text-xs text-muted-foreground flex items-center gap-1">
-                      <input type="checkbox" checked={quickRegister} onChange={(e) => setQuickRegister(e.target.checked)} />
-                      Quick registration
-                    </label>
-                  </div>
-                  {!quickRegister ? (
-                    <Select value={selectedPatient} onValueChange={setSelectedPatient}>
-                      <SelectTrigger>
-                        <SelectValue placeholder="Select patient" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {patients.map((patient) => (
-                          <SelectItem key={patient.id} value={patient.id}>
-                            {patient.name} ({patient.phone})
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  ) : (
-                    <div className="grid grid-cols-2 gap-2">
-                      <Input placeholder="Patient name *" value={quickName} onChange={(e) => setQuickName(e.target.value)} />
-                      <Input placeholder="Phone *" value={quickPhone} onChange={(e) => setQuickPhone(e.target.value)} />
-                      <Input type="number" placeholder="Age" value={quickAge} onChange={(e) => setQuickAge(e.target.value)} />
-                      <Select value={quickGender} onValueChange={(v: "Male" | "Female" | "Other") => setQuickGender(v)}>
-                        <SelectTrigger><SelectValue /></SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="Male">Male</SelectItem>
-                          <SelectItem value="Female">Female</SelectItem>
-                          <SelectItem value="Other">Other</SelectItem>
-                        </SelectContent>
-                      </Select>
+              <div className="grid max-h-[calc(88vh-154px)] gap-0 lg:grid-cols-[1.15fr_0.85fr]">
+                <div className="overflow-y-auto px-6 py-5">
+                  <div className="space-y-4">
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between">
+                        <Label>Patient *</Label>
+                        <label className="text-xs text-muted-foreground flex items-center gap-1">
+                          <input type="checkbox" checked={quickRegister} onChange={(e) => setQuickRegister(e.target.checked)} />
+                          Quick registration
+                        </label>
+                      </div>
+                      {!quickRegister ? (
+                        <Select value={selectedPatient} onValueChange={setSelectedPatient}>
+                          <SelectTrigger>
+                            <SelectValue placeholder="Select patient" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {patients.map((patient) => (
+                              <SelectItem key={patient.id} value={patient.id}>
+                                {patient.name} ({patient.phone})
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      ) : (
+                        <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
+                          <Input placeholder="Patient name *" value={quickName} onChange={(e) => setQuickName(e.target.value)} />
+                          <Input placeholder="Phone *" value={quickPhone} onChange={(e) => setQuickPhone(e.target.value)} />
+                          <Input type="number" placeholder="Age" value={quickAge} onChange={(e) => setQuickAge(e.target.value)} />
+                          <Select value={quickGender} onValueChange={(v: "Male" | "Female" | "Other") => setQuickGender(v)}>
+                            <SelectTrigger><SelectValue /></SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="Male">Male</SelectItem>
+                              <SelectItem value="Female">Female</SelectItem>
+                              <SelectItem value="Other">Other</SelectItem>
+                            </SelectContent>
+                          </Select>
+                        </div>
+                      )}
                     </div>
-                  )}
-                </div>
 
-                <div className="space-y-2">
-                  <Label>Doctor *</Label>
-                  <Select value={selectedDoctor} onValueChange={setSelectedDoctor}>
-                    <SelectTrigger>
-                      <SelectValue placeholder="Select doctor" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {doctors.map((doctor) => (
-                        <SelectItem key={doctor.id} value={doctor.id}>
-                          {doctor.name}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-
-                <div className="grid grid-cols-2 gap-4">
-                  <div className="space-y-2">
-                    <Label>Date *</Label>
-                    <Input
-                      type="date"
-                      value={appointmentDate}
-                      onChange={(e) => setAppointmentDate(e.target.value)}
-                      min={toLocalDateYYYYMMDD(new Date())}
-                    />
-                  </div>
-                  <div className="space-y-2">
-                    <Label>Time *</Label>
-                    {emergencyOverride ? (
-                      <Input
-                        type="time"
-                        value={appointmentTime}
-                        onChange={(e) => setAppointmentTime(e.target.value)}
-                      />
-                    ) : (
-                      <Select value={appointmentTime} onValueChange={setAppointmentTime}>
+                    <div className="space-y-2">
+                      <Label>Doctor *</Label>
+                      <Select value={selectedDoctor} onValueChange={setSelectedDoctor}>
                         <SelectTrigger>
-                          <SelectValue placeholder="Select time" />
+                          <SelectValue placeholder="Select doctor" />
                         </SelectTrigger>
                         <SelectContent>
-                          {clinicTimeOptions.map((slot) => (
-                            <SelectItem key={slot} value={slot}>
-                              {slot}
+                          {doctors.map((doctor) => (
+                            <SelectItem key={doctor.id} value={doctor.id}>
+                              {doctor.name}
                             </SelectItem>
                           ))}
                         </SelectContent>
                       </Select>
-                    )}
+                    </div>
+
+                    <div className="grid gap-4 md:grid-cols-2">
+                      <div className="space-y-2">
+                        <Label>Date *</Label>
+                        <Input
+                          type="date"
+                          value={appointmentDate}
+                          onChange={(e) => setAppointmentDate(e.target.value)}
+                          min={toLocalDateYYYYMMDD(new Date())}
+                        />
+                      </div>
+                      <div className="space-y-2">
+                        <Label>Time *</Label>
+                        {emergencyOverride ? (
+                          <Input
+                            type="time"
+                            value={appointmentTime}
+                            onChange={(e) => setAppointmentTime(e.target.value)}
+                          />
+                        ) : (
+                          <Select value={appointmentTime} onValueChange={setAppointmentTime}>
+                            <SelectTrigger>
+                              <SelectValue placeholder="Select time" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {clinicTimeOptions.map((slot) => (
+                                <SelectItem key={slot} value={slot}>
+                                  {slot}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="space-y-2">
+                      <Label>Priority</Label>
+                      <Select value={priority} onValueChange={(value: "Normal" | "Urgent") => setPriority(value)}>
+                        <SelectTrigger>
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="Normal">Normal</SelectItem>
+                          <SelectItem value="Urgent">Urgent</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+
+                    <label className="text-xs text-muted-foreground flex items-center gap-1">
+                      <input
+                        type="checkbox"
+                        checked={emergencyOverride}
+                        onChange={(e) => setEmergencyOverride(e.target.checked)}
+                      />
+                      Emergency case (allow outside 09:00-18:00, urgent only)
+                    </label>
+
+                    <div className="space-y-2">
+                      <Label>Reason for Visit *</Label>
+                      <Textarea
+                        placeholder="Enter reason for appointment"
+                        value={reason}
+                        onChange={(e) => setReason(e.target.value)}
+                        rows={4}
+                      />
+                    </div>
                   </div>
                 </div>
-
-                <div className="space-y-2">
-                  <Label>Priority</Label>
-                  <Select value={priority} onValueChange={(value: "Normal" | "Urgent") => setPriority(value)}>
-                    <SelectTrigger>
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="Normal">Normal</SelectItem>
-                      <SelectItem value="Urgent">Urgent</SelectItem>
-                    </SelectContent>
-                  </Select>
+                <aside className="overflow-y-auto border-t border-border/70 bg-muted/20 px-6 py-5 lg:border-l lg:border-t-0">
+                  <div className="space-y-4 lg:sticky lg:top-0">
+                    <div className="rounded-xl border border-border/70 bg-background/90 p-4">
+                      <p className="text-sm font-semibold text-foreground">Visit preview</p>
+                      <div className="mt-3 space-y-2 text-sm text-muted-foreground">
+                        <div className="flex justify-between gap-3">
+                          <span>Patient</span>
+                          <span className="text-right font-medium text-foreground">
+                            {quickRegister ? quickName || "Quick registration" : patients.find((patient) => patient.id === selectedPatient)?.name || "Not selected"}
+                          </span>
+                        </div>
+                        <div className="flex justify-between gap-3">
+                          <span>Doctor</span>
+                          <span className="text-right font-medium text-foreground">{selectedDoctorOption?.name || "Not selected"}</span>
+                        </div>
+                        <div className="flex justify-between gap-3">
+                          <span>Priority</span>
+                          <span className="text-right font-medium text-foreground">{priority}</span>
+                        </div>
+                        <div className="flex justify-between gap-3">
+                          <span>Scheduled slot</span>
+                          <span className="text-right font-medium text-foreground">{appointmentDate || "-"} {appointmentTime || ""}</span>
+                        </div>
+                      </div>
+                    </div>
+                    <div className="rounded-xl border border-border/70 bg-background/90 p-4 text-sm text-muted-foreground">
+                      Use this form to prepare the full visit in one pass so reception can check in and queue the patient without reopening the dialog.
+                    </div>
+                  </div>
+                </aside>
+              </div>
+              <div className="border-t border-border/70 bg-background/95 px-6 py-4 backdrop-blur supports-[backdrop-filter]:bg-background/80">
+                <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+                  <Button type="button" variant="outline" onClick={() => setDialogOpen(false)}>
+                    Cancel
+                  </Button>
+                  <Button onClick={handleSchedule} disabled={isSaving}>
+                    {isSaving ? (
+                      <>
+                        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                        Scheduling...
+                      </>
+                    ) : (
+                      "Schedule Appointment"
+                    )}
+                  </Button>
                 </div>
-
-                <label className="text-xs text-muted-foreground flex items-center gap-1">
-                  <input
-                    type="checkbox"
-                    checked={emergencyOverride}
-                    onChange={(e) => setEmergencyOverride(e.target.checked)}
-                  />
-                  Emergency case (allow outside 09:00-18:00, urgent only)
-                </label>
-
-                <div className="space-y-2">
-                  <Label>Reason for Visit *</Label>
-                  <Textarea
-                    placeholder="Enter reason for appointment"
-                    value={reason}
-                    onChange={(e) => setReason(e.target.value)}
-                    rows={3}
-                  />
-                </div>
-
-                <Button onClick={handleSchedule} className="w-full" disabled={isSaving}>
-                  {isSaving ? (
-                    <>
-                      <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                      Scheduling...
-                    </>
-                  ) : (
-                    "Schedule Appointment"
-                  )}
-                </Button>
               </div>
             </DialogContent>
           </Dialog>

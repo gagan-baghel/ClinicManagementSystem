@@ -484,143 +484,158 @@ export function BillingManagement() {
       )}
 
       <Dialog open={editOpen} onOpenChange={setEditOpen}>
-        <DialogContent className="max-w-md">
+        <DialogContent className="max-h-[88vh] max-w-5xl overflow-hidden p-0">
           <DialogHeader>
-            <DialogTitle>Update Bill Payment</DialogTitle>
-            <DialogDescription>
-              {editingBill ? `${editingBill.patientName} • Bill ${editingBill.id.slice(-6)}` : "Update payment details"}
-            </DialogDescription>
+            <div className="border-b border-border/70 px-6 py-5">
+              <DialogTitle>Update Bill Payment</DialogTitle>
+              <DialogDescription>
+                {editingBill ? `${editingBill.patientName} • Bill ${editingBill.id.slice(-6)}` : "Update payment details"}
+              </DialogDescription>
+            </div>
           </DialogHeader>
           {editingBill && (
-            <div className="space-y-4">
-              <div className="rounded border p-3 text-sm space-y-1">
-                <div className="flex justify-between"><span>Total</span><span>{formatCurrency(editingBill.totalAmount)}</span></div>
-                <div className="flex justify-between"><span>Already Paid</span><span>{formatCurrency(editingBill.paidAmount)}</span></div>
-                <div className="flex justify-between font-medium"><span>Current Balance</span><span>{formatCurrency(editingBill.balanceAmount)}</span></div>
-              </div>
+            <div className="grid max-h-[calc(88vh-88px)] gap-0 lg:grid-cols-[1.2fr_0.8fr]">
+              <div className="overflow-y-auto px-6 py-5">
+                <div className="space-y-5">
+                  <div className="space-y-1">
+                    <Label>Payment Method</Label>
+                    <Select
+                      value={editPaymentMethod}
+                      onValueChange={(value) => {
+                        setEditPaymentMethod(value)
+                      }}
+                    >
+                      <SelectTrigger><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="Cash">Cash</SelectItem>
+                        <SelectItem value="UPI">UPI</SelectItem>
+                        <SelectItem value="Card">Card</SelectItem>
+                        <SelectItem value="NetBanking">Net Banking</SelectItem>
+                        <SelectItem value="Insurance">Insurance</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
 
-              <div className="space-y-1">
-                <Label>Payment Method</Label>
-                <Select
-                  value={editPaymentMethod}
-                  onValueChange={(value) => {
-                    setEditPaymentMethod(value)
-                  }}
-                >
-                  <SelectTrigger><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="Cash">Cash</SelectItem>
-                    <SelectItem value="UPI">UPI</SelectItem>
-                    <SelectItem value="Card">Card</SelectItem>
-                    <SelectItem value="NetBanking">Net Banking</SelectItem>
-                    <SelectItem value="Insurance">Insurance</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <Label>Collect now</Label>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => setEditCollectAmount(String(Math.max(0, projectedTotal - currentPaidAmount)))}
+                      >
+                        Collect full balance
+                      </Button>
+                    </div>
+                    <Input
+                      type="number"
+                      min={0}
+                      max={Math.max(0, projectedTotal - currentPaidAmount)}
+                      value={editCollectAmount}
+                      onChange={(e) => setEditCollectAmount(e.target.value)}
+                    />
+                    <p className="text-xs text-muted-foreground">
+                      Enter only the amount being collected in this transaction, not the lifetime total already paid.
+                    </p>
+                  </div>
 
-              <div className="space-y-1">
-                <div className="flex items-center justify-between gap-2">
-                  <Label>Collect now</Label>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    onClick={() => setEditCollectAmount(String(Math.max(0, projectedTotal - currentPaidAmount)))}
-                  >
-                    Collect full balance
+                  <div className="grid gap-4 md:grid-cols-2">
+                    <div className="space-y-1">
+                      <Label>Tax</Label>
+                      <Input type="number" value={editTax} onChange={(e) => setEditTax(e.target.value)} />
+                    </div>
+                    <div className="space-y-1">
+                      <Label>Discount</Label>
+                      <Input type="number" value={editDiscount} onChange={(e) => setEditDiscount(e.target.value)} />
+                    </div>
+                  </div>
+
+                  <div className="space-y-2">
+                    <Label>Add Common Charges</Label>
+                    <div className="grid gap-2 sm:grid-cols-[1fr_auto]">
+                      <Select value={editCommonCharge} onValueChange={setEditCommonCharge}>
+                        <SelectTrigger><SelectValue placeholder="Select common charge" /></SelectTrigger>
+                        <SelectContent>
+                          {COMMON_EXTRA_CHARGES.map((item) => (
+                            <SelectItem key={item.description} value={item.description}>
+                              {item.description} - {formatCurrency(item.amount)}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                      <Button variant="outline" onClick={addCommonExtra} disabled={!editCommonCharge}>Add</Button>
+                    </div>
+                  </div>
+
+                  <div className="space-y-2">
+                    <Label>Add Custom Charge</Label>
+                    <div className="grid gap-2 md:grid-cols-[1fr_140px_auto]">
+                      <Input
+                        placeholder="Description"
+                        value={editCustomLabel}
+                        onChange={(e) => setEditCustomLabel(e.target.value)}
+                      />
+                      <Input
+                        type="number"
+                        placeholder="Amount"
+                        value={editCustomAmount}
+                        onChange={(e) => setEditCustomAmount(e.target.value)}
+                      />
+                      <Button variant="outline" onClick={addCustomExtra}>Add</Button>
+                    </div>
+                  </div>
+
+                  {extraItems.length > 0 && (
+                    <div className="space-y-2 rounded-xl border border-border/70 bg-muted/20 p-4">
+                      <div className="text-sm font-medium">Extra items to add</div>
+                      {extraItems.map((item, idx) => (
+                        <div key={`${item.description}-${idx}`} className="flex items-center justify-between gap-3 text-sm">
+                          <span className="min-w-0">{item.description}</span>
+                          <div className="flex items-center gap-2">
+                            <span>{formatCurrency(item.amount)}</span>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => setExtraItems((prev) => prev.filter((_, i) => i !== idx))}
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </Button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  <Button onClick={updateBillPayment} disabled={saving || isReadOnly} className="w-full">
+                    {saving ? "Saving..." : "Collect Payment"}
                   </Button>
                 </div>
-                <Input
-                  type="number"
-                  min={0}
-                  max={Math.max(0, projectedTotal - currentPaidAmount)}
-                  value={editCollectAmount}
-                  onChange={(e) => setEditCollectAmount(e.target.value)}
-                />
-                <p className="text-xs text-muted-foreground">
-                  Enter only the amount being collected in this transaction, not the lifetime total already paid.
-                </p>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1">
-                  <Label>Tax</Label>
-                  <Input type="number" value={editTax} onChange={(e) => setEditTax(e.target.value)} />
-                </div>
-                <div className="space-y-1">
-                  <Label>Discount</Label>
-                  <Input type="number" value={editDiscount} onChange={(e) => setEditDiscount(e.target.value)} />
-                </div>
-              </div>
+              <aside className="border-t border-border/70 bg-muted/20 px-6 py-5 lg:border-l lg:border-t-0">
+                <div className="space-y-4 lg:sticky lg:top-0">
+                  <div className="rounded-xl border border-border/70 bg-background/90 p-4 text-sm space-y-2">
+                    <div className="flex justify-between"><span>Total</span><span>{formatCurrency(editingBill.totalAmount)}</span></div>
+                    <div className="flex justify-between"><span>Already Paid</span><span>{formatCurrency(editingBill.paidAmount)}</span></div>
+                    <div className="flex justify-between font-medium"><span>Current Balance</span><span>{formatCurrency(editingBill.balanceAmount)}</span></div>
+                  </div>
 
-              <div className="space-y-2">
-                <Label>Add Common Charges</Label>
-                <div className="grid grid-cols-[1fr_auto] gap-2">
-                  <Select value={editCommonCharge} onValueChange={setEditCommonCharge}>
-                    <SelectTrigger><SelectValue placeholder="Select common charge" /></SelectTrigger>
-                    <SelectContent>
-                      {COMMON_EXTRA_CHARGES.map((item) => (
-                        <SelectItem key={item.description} value={item.description}>
-                          {item.description} - {formatCurrency(item.amount)}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  <Button variant="outline" onClick={addCommonExtra} disabled={!editCommonCharge}>Add</Button>
+                  <div className="rounded-xl border border-border/70 bg-background/90 p-4 text-sm space-y-2">
+                    <div className="text-sm font-medium text-foreground">Payment preview</div>
+                    <div className="flex justify-between"><span>Base Subtotal</span><span>{formatCurrency(editingBill.subtotal)}</span></div>
+                    <div className="flex justify-between"><span>Extra Charges</span><span>{formatCurrency(extraItemsTotal)}</span></div>
+                    <div className="flex justify-between font-medium"><span>Projected Total</span><span>{formatCurrency(projectedTotal)}</span></div>
+                    <div className="flex justify-between"><span>Collecting Now</span><span>{formatCurrency(Math.max(0, collectNowAmount || 0))}</span></div>
+                    <div className="flex justify-between"><span>Paid After Save</span><span>{formatCurrency(nextPaidTotal)}</span></div>
+                    <div className="flex justify-between font-medium"><span>Balance After Save</span><span>{formatCurrency(projectedBalanceAfterCollection)}</span></div>
+                  </div>
+
+                  <div className="rounded-xl border border-border/70 bg-background/90 p-4 text-sm text-muted-foreground">
+                    Review the numbers on the right while entering values on the left. This keeps collection simple and prevents overcharging.
+                  </div>
                 </div>
-              </div>
-
-              <div className="space-y-2">
-                <Label>Add Custom Charge</Label>
-                <div className="grid grid-cols-[1fr_120px_auto] gap-2">
-                  <Input
-                    placeholder="Description"
-                    value={editCustomLabel}
-                    onChange={(e) => setEditCustomLabel(e.target.value)}
-                  />
-                  <Input
-                    type="number"
-                    placeholder="Amount"
-                    value={editCustomAmount}
-                    onChange={(e) => setEditCustomAmount(e.target.value)}
-                  />
-                  <Button variant="outline" onClick={addCustomExtra}>Add</Button>
-                </div>
-              </div>
-
-              {extraItems.length > 0 && (
-                <div className="space-y-2 rounded border p-3">
-                  <div className="text-sm font-medium">Extra items to add</div>
-                  {extraItems.map((item, idx) => (
-                    <div key={`${item.description}-${idx}`} className="flex items-center justify-between text-sm">
-                      <span>{item.description}</span>
-                      <div className="flex items-center gap-2">
-                        <span>{formatCurrency(item.amount)}</span>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => setExtraItems((prev) => prev.filter((_, i) => i !== idx))}
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </Button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-
-              <div className="rounded border p-3 text-sm space-y-1">
-                <div className="flex justify-between"><span>Base Subtotal</span><span>{formatCurrency(editingBill.subtotal)}</span></div>
-                <div className="flex justify-between"><span>Extra Charges</span><span>{formatCurrency(extraItemsTotal)}</span></div>
-                <div className="flex justify-between font-medium"><span>Projected Total</span><span>{formatCurrency(projectedTotal)}</span></div>
-                <div className="flex justify-between"><span>Collecting Now</span><span>{formatCurrency(Math.max(0, collectNowAmount || 0))}</span></div>
-                <div className="flex justify-between"><span>Paid After Save</span><span>{formatCurrency(nextPaidTotal)}</span></div>
-                <div className="flex justify-between font-medium"><span>Balance After Save</span><span>{formatCurrency(projectedBalanceAfterCollection)}</span></div>
-              </div>
-
-              <Button onClick={updateBillPayment} disabled={saving || isReadOnly} className="w-full">
-                {saving ? "Saving..." : "Collect Payment"}
-              </Button>
+              </aside>
             </div>
           )}
         </DialogContent>

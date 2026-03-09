@@ -94,9 +94,12 @@ export async function POST(request: NextRequest) {
         console.error("Create bill error:", error);
         // Propagate known domain/validation errors from the service layer
         if (error instanceof Error && error.message) {
-            const knownPhrases = ["Bill", "Encounter", "Tax", "Discount", "Paid amount", "payment method"];
+            const knownPhrases = ["Bill", "Encounter", "Tax", "Discount", "Paid amount", "payment method", "active bill", "Patient does not match"];
             if (knownPhrases.some((p) => error.message.includes(p))) {
-                return NextResponse.json({ error: error.message }, { status: 400 });
+                return NextResponse.json(
+                    { error: error.message },
+                    { status: error.message.includes("active bill") ? 409 : 400 }
+                );
             }
         }
         return NextResponse.json({ error: "Failed to create bill" }, { status: 500 });

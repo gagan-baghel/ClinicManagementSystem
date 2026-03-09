@@ -45,8 +45,11 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
     });
 
     return NextResponse.json(created, { status: 201 });
-  } catch (error) {
+  } catch (error: any) {
     console.error("Admission update create error:", error);
+    if (typeof error?.message === "string" && error.message.includes("active admission")) {
+      return NextResponse.json({ error: error.message }, { status: 409 });
+    }
     return NextResponse.json({ error: "Failed to save admission update" }, { status: 500 });
   }
 }

@@ -4,6 +4,9 @@ import db from "@/lib/db";
 type AdmissionStatus = "Admitted" | "UnderObservation" | "ReadyForDischarge" | "Discharged";
 type AdmissionSeverity = "Critical" | "Moderate" | "Stable";
 type AdmissionNoteType = "MONITORING" | "STATUS" | "TEST" | "PROCEDURE" | "FOLLOW_UP";
+type DbExecutor = Prisma.TransactionClient | typeof db;
+
+const ACTIVE_ADMISSION_CONFLICT_MESSAGE = "Patient already has an active admission in this clinic";
 
 type AdmissionFilter = {
   clinicId: string;
@@ -33,6 +36,45 @@ function normalizeNoteType(value?: string | null): AdmissionNoteType {
     return value;
   }
   return "MONITORING";
+}
+
+function isUniqueConstraintError(error: unknown) {
+  return error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002";
+}
+
+function isWriteConflictError(error: unknown) {
+  return error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2034";
+}
+
+function buildActiveAdmissionKey(clinicId: string, patientId: string) {
+  return `clinic:${clinicId}:patient:${patientId}`;
+}
+
+function isActiveAdmissionStatus(status?: string | null) {
+  return status !== "Discharged";
+}
+
+async function acquireActiveAdmissionLock(executor: DbExecutor, clinicId: string, patientId: string) {
+  try {
+    await executor.activeAdmissionLock.create({
+      data: {
+        key: buildActiveAdmissionKey(clinicId, patientId),
+      },
+    });
+  } catch (error) {
+    if (isUniqueConstraintError(error) || isWriteConflictError(error)) {
+      throw new Error(ACTIVE_ADMISSION_CONFLICT_MESSAGE);
+    }
+    throw error;
+  }
+}
+
+async function releaseActiveAdmissionLock(executor: DbExecutor, clinicId: string, patientId: string) {
+  await executor.activeAdmissionLock.deleteMany({
+    where: {
+      key: buildActiveAdmissionKey(clinicId, patientId),
+    },
+  });
 }
 
 function buildSearchWhere(search?: string) {
@@ -195,36 +237,66 @@ export const admissionService = {
     latestTestsSummary?: string;
     latestVitals?: Record<string, unknown>;
   }) {
-    return db.admission.create({
-      data: {
+    const existing = await db.admission.findFirst({
+      where: {
         clinicId: input.clinicId,
         patientId: input.patientId,
-        doctorId: input.doctorId,
-        admittedById: input.admittedById,
-        reason: input.reason,
-        symptoms: input.symptoms,
-        severity: input.severity,
-        roomNumber: input.roomNumber,
-        bedNumber: input.bedNumber,
-        monitoringFrequency: input.monitoringFrequency,
-        nextCheckupAt: input.nextCheckupAt,
-        followUpDate: input.followUpDate,
-        scheduledProcedure: input.scheduledProcedure,
-        carePlan: input.carePlan,
-        latestHealthUpdate: input.latestHealthUpdate,
-        latestDoctorNotes: input.latestDoctorNotes,
-        latestTestsSummary: input.latestTestsSummary,
-        latestVitals: (input.latestVitals as Prisma.InputJsonValue | undefined) || undefined,
+        status: { not: "Discharged" },
       },
-      include: {
-        patient: true,
-        doctor: {
-          select: {
-            id: true,
-            name: true,
+      select: { id: true },
+    });
+
+    if (existing) {
+      throw new Error(ACTIVE_ADMISSION_CONFLICT_MESSAGE);
+    }
+
+    return db.$transaction(async (tx) => {
+      const activeExisting = await tx.admission.findFirst({
+        where: {
+          clinicId: input.clinicId,
+          patientId: input.patientId,
+          status: { not: "Discharged" },
+        },
+        select: { id: true },
+      });
+
+      if (activeExisting) {
+        throw new Error(ACTIVE_ADMISSION_CONFLICT_MESSAGE);
+      }
+
+      await acquireActiveAdmissionLock(tx, input.clinicId, input.patientId);
+
+      return tx.admission.create({
+        data: {
+          clinicId: input.clinicId,
+          patientId: input.patientId,
+          doctorId: input.doctorId,
+          admittedById: input.admittedById,
+          reason: input.reason,
+          symptoms: input.symptoms,
+          severity: input.severity,
+          roomNumber: input.roomNumber,
+          bedNumber: input.bedNumber,
+          monitoringFrequency: input.monitoringFrequency,
+          nextCheckupAt: input.nextCheckupAt,
+          followUpDate: input.followUpDate,
+          scheduledProcedure: input.scheduledProcedure,
+          carePlan: input.carePlan,
+          latestHealthUpdate: input.latestHealthUpdate,
+          latestDoctorNotes: input.latestDoctorNotes,
+          latestTestsSummary: input.latestTestsSummary,
+          latestVitals: (input.latestVitals as Prisma.InputJsonValue | undefined) || undefined,
+        },
+        include: {
+          patient: true,
+          doctor: {
+            select: {
+              id: true,
+              name: true,
+            },
           },
         },
-      },
+      });
     });
   },
 
@@ -247,12 +319,40 @@ export const admissionService = {
     latestVitals?: Record<string, unknown> | null;
     dischargedAt?: Date | null;
   }) {
-    return db.admission.updateMany({
-      where: { id, clinicId },
-      data: {
-        ...input,
-        latestVitals: (input.latestVitals as Prisma.InputJsonValue | null | undefined) ?? undefined,
-      },
+    return db.$transaction(async (tx) => {
+      const existing = await tx.admission.findFirst({
+        where: { id, clinicId },
+        select: {
+          id: true,
+          clinicId: true,
+          patientId: true,
+          status: true,
+        },
+      });
+
+      if (!existing) {
+        return { count: 0 };
+      }
+
+      const nextStatus = input.status ?? existing.status;
+
+      if (!isActiveAdmissionStatus(existing.status) && isActiveAdmissionStatus(nextStatus)) {
+        await acquireActiveAdmissionLock(tx, existing.clinicId, existing.patientId);
+      }
+
+      const result = await tx.admission.updateMany({
+        where: { id, clinicId },
+        data: {
+          ...input,
+          latestVitals: (input.latestVitals as Prisma.InputJsonValue | null | undefined) ?? undefined,
+        },
+      });
+
+      if (isActiveAdmissionStatus(existing.status) && !isActiveAdmissionStatus(nextStatus)) {
+        await releaseActiveAdmissionLock(tx, existing.clinicId, existing.patientId);
+      }
+
+      return result;
     });
   },
 
@@ -277,6 +377,7 @@ export const admissionService = {
       },
       select: {
         id: true,
+        patientId: true,
         status: true,
       },
     });
@@ -314,6 +415,12 @@ export const admissionService = {
           },
         },
       });
+
+      if (isActiveAdmissionStatus(admission.status) && status === "Discharged") {
+        await releaseActiveAdmissionLock(tx, input.clinicId, admission.patientId);
+      } else if (!isActiveAdmissionStatus(admission.status) && status && isActiveAdmissionStatus(status)) {
+        await acquireActiveAdmissionLock(tx, input.clinicId, admission.patientId);
+      }
 
       await tx.admission.update({
         where: { id: input.admissionId },

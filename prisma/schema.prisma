@@ -273,6 +273,30 @@ model RealtimeEvent {
   @@map("realtime_events")
 }
 
+model AppointmentSlotLock {
+  id        String   @id @default(auto()) @map("_id") @db.ObjectId
+  key       String   @unique
+  createdAt DateTime @default(now())
+
+  @@map("appointment_slot_locks")
+}
+
+model EncounterBillingLock {
+  id        String   @id @default(auto()) @map("_id") @db.ObjectId
+  key       String   @unique
+  createdAt DateTime @default(now())
+
+  @@map("encounter_billing_locks")
+}
+
+model ActiveAdmissionLock {
+  id        String   @id @default(auto()) @map("_id") @db.ObjectId
+  key       String   @unique
+  createdAt DateTime @default(now())
+
+  @@map("active_admission_locks")
+}
+
 model Admission {
   id                  String   @id @default(auto()) @map("_id") @db.ObjectId
   patientId           String   @db.ObjectId

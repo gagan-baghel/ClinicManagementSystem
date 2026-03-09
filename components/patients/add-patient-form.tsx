@@ -30,6 +30,7 @@ const bloodGroups = ["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"]
 
 const CLINIC_OPEN_HOUR = 9
 const CLINIC_CLOSE_HOUR = 18
+const APPOINTMENT_SLOT_MINUTES = 15
 
 function toLocalDateYYYYMMDD(date: Date) {
   const year = date.getFullYear()
@@ -47,7 +48,7 @@ function toTimeHHMM(date: Date) {
 function getNextClinicSlot(now = new Date()) {
   const slot = new Date(now)
   slot.setSeconds(0, 0)
-  const roundedMinutes = Math.ceil(slot.getMinutes() / 5) * 5
+  const roundedMinutes = Math.ceil(slot.getMinutes() / APPOINTMENT_SLOT_MINUTES) * APPOINTMENT_SLOT_MINUTES
   slot.setMinutes(roundedMinutes)
 
   if (slot.getHours() < CLINIC_OPEN_HOUR) {
@@ -63,7 +64,7 @@ function getNextClinicSlot(now = new Date()) {
   }
 }
 
-function getClinicTimeOptions(stepMinutes = 5) {
+function getClinicTimeOptions(stepMinutes = APPOINTMENT_SLOT_MINUTES) {
   const options: string[] = []
   for (let hour = CLINIC_OPEN_HOUR; hour < CLINIC_CLOSE_HOUR; hour++) {
     for (let minute = 0; minute < 60; minute += stepMinutes) {
@@ -85,7 +86,7 @@ export function AddPatientForm() {
   const [showAdvanced, setShowAdvanced] = useState(false)
   const [submitMode, setSubmitMode] = useState<"save" | "queue">("save")
   const defaultSlot = getNextClinicSlot()
-  const clinicTimeOptions = useMemo(() => getClinicTimeOptions(5), [])
+  const clinicTimeOptions = useMemo(() => getClinicTimeOptions(), [])
 
   const [formData, setFormData] = useState({
     name: "",
