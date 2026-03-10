@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { appointmentService } from "@/services/appointment-service";
 import { requireAnyPermission } from "@/lib/rbac";
 import { publishAppointmentRealtimeEvent } from "@/lib/realtime";
+import { respondToRouteError } from "@/lib/route-error";
 import { isAppointmentStatus } from "@/lib/workflow";
 import { invalidateSchedulingResponseCaches } from "@/lib/route-response-caches";
 
@@ -40,11 +41,10 @@ export async function GET(
 
         return NextResponse.json(appointment);
     } catch (error) {
-        console.error("Get appointment error:", error);
-        return NextResponse.json(
-            { error: "Failed to fetch appointment" },
-            { status: 500 }
-        );
+        return respondToRouteError(error, {
+            context: "Get appointment error",
+            fallbackMessage: "Failed to fetch appointment",
+        });
     }
 }
 
@@ -138,51 +138,17 @@ export async function PATCH(
         publishAppointmentRealtimeEvent("updated", updated.id);
         return NextResponse.json(updated);
     } catch (error: any) {
-        console.error("Update appointment error:", error);
-        if (error?.code === "P2028") {
-            return NextResponse.json(
-                { error: "System is busy processing appointment updates. Please retry." },
-                { status: 503 }
-            );
-        }
-        if (typeof error?.message === "string") {
-            if (error.message.includes("Status changed by another user")) {
-                return NextResponse.json(
-                    { error: error.message },
-                    { status: 409 }
-                );
-            }
-            if (error.message.includes("time slot")) {
-                return NextResponse.json(
-                    { error: error.message },
-                    { status: 409 }
-                );
-            }
-            if (
-                error.message.includes("working hours") ||
-                error.message.includes("time format") ||
-                error.message.includes("minute intervals") ||
-                error.message.includes("in the past") ||
-                error.message.includes("Emergency override") ||
-                error.message.includes("unavailable") ||
-                error.message.includes("Invalid appointment status") ||
-                error.message.includes("Invalid status transition") ||
-                error.message.includes("cannot move appointment") ||
-                error.message.includes("Only doctor or admin can start consultation") ||
-                error.message.includes("Doctor can only start consultation") ||
-                error.message.includes("Start consultation first") ||
-                error.message.includes("Cancellation reason is required")
-            ) {
-                return NextResponse.json(
-                    { error: error.message },
-                    { status: 400 }
-                );
-            }
-        }
-        return NextResponse.json(
-            { error: "Failed to update appointment" },
-            { status: 500 }
-        );
+        return respondToRouteError(error, {
+            context: "Update appointment error",
+            fallbackMessage: "Failed to update appointment",
+            rules: [
+                {
+                    status: 503,
+                    codes: ["P2028"],
+                    message: "System is busy processing appointment updates. Please retry.",
+                },
+            ],
+        });
     }
 }
 
@@ -234,24 +200,9 @@ export async function DELETE(
         publishAppointmentRealtimeEvent("updated", cancelled.id);
         return NextResponse.json(cancelled);
     } catch (error: any) {
-        console.error("Cancel appointment error:", error);
-        if (typeof error?.message === "string") {
-            if (
-                error.message.includes("Cancellation reason is required") ||
-                error.message.includes("cannot move appointment") ||
-                error.message.includes("Invalid status transition") ||
-                error.message.includes("Appointment not found") ||
-                error.message.includes("Doctor can only cancel appointments")
-            ) {
-                return NextResponse.json(
-                    { error: error.message },
-                    { status: 400 }
-                );
-            }
-        }
-        return NextResponse.json(
-            { error: "Failed to cancel appointment" },
-            { status: 500 }
-        );
+        return respondToRouteError(error, {
+            context: "Cancel appointment error",
+            fallbackMessage: "Failed to cancel appointment",
+        });
     }
 }

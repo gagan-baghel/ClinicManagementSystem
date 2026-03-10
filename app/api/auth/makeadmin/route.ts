@@ -3,6 +3,7 @@ import db from "@/lib/db";
 import * as bcrypt from "bcryptjs";
 import { z } from "zod";
 import { requirePermission, getClientIp, getUserAgent } from "@/lib/rbac";
+import { respondToRouteError } from "@/lib/route-error";
 import { rateLimiter } from "@/lib/rate-limit";
 
 const makeAdminSchema = z.object({
@@ -121,7 +122,9 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({ user: created }, { status: 201 });
   } catch (error) {
-    console.error("Make admin error:", error instanceof Error ? error.message : String(error));
-    return NextResponse.json({ error: "Internal Server Error" }, { status: 500 });
+    return respondToRouteError(error, {
+      context: "Make admin error",
+      fallbackMessage: "Internal Server Error",
+    });
   }
 }

@@ -117,7 +117,7 @@ export function CreateUserDialog({ onUserCreated }: CreateUserDialogProps) {
     return (
         <Dialog open={open} onOpenChange={setOpen}>
             <DialogTrigger asChild>
-                <Button>Create Staff Account</Button>
+                <Button className="w-full sm:w-auto">Create Staff Account</Button>
             </DialogTrigger>
             <DialogContent className="sm:max-w-2xl">
                 <DialogHeader>

@@ -3,6 +3,7 @@ import db from "@/lib/db";
 import * as bcrypt from "bcryptjs";
 import { loginUser } from "@/lib/auth";
 import { validateRequestBody, getClientIp, getUserAgent } from "@/lib/rbac";
+import { respondToRouteError } from "@/lib/route-error";
 import { loginSchema, type LoginInput } from "@/lib/validation";
 
 export async function POST(request: NextRequest) {
@@ -94,10 +95,9 @@ export async function POST(request: NextRequest) {
             }
         });
     } catch (error) {
-        console.error("Login error:", error);
-        return NextResponse.json(
-            { error: "Internal Server Error" },
-            { status: 500 }
-        );
+        return respondToRouteError(error, {
+            context: "Login error",
+            fallbackMessage: "Internal Server Error",
+        });
     }
 }

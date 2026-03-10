@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requirePermission, validateRequestBody } from "@/lib/rbac";
 import { admissionService } from "@/services/admission-service";
+import { respondToRouteError } from "@/lib/route-error";
 import { updateAdmissionSchema, type UpdateAdmissionInput } from "@/lib/validation";
 import db from "@/lib/db";
 
@@ -27,8 +28,10 @@ export async function GET(request: NextRequest, { params }: RouteContext) {
 
     return NextResponse.json(admission);
   } catch (error) {
-    console.error("Admission get by id error:", error);
-    return NextResponse.json({ error: "Failed to fetch admission" }, { status: 500 });
+    return respondToRouteError(error, {
+      context: "Admission get by id error",
+      fallbackMessage: "Failed to fetch admission",
+    });
   }
 }
 
@@ -96,10 +99,9 @@ export async function PATCH(request: NextRequest, { params }: RouteContext) {
     const updated = await admissionService.getById(id, clinicId);
     return NextResponse.json(updated);
   } catch (error: any) {
-    console.error("Admission update error:", error);
-    if (typeof error?.message === "string" && error.message.includes("active admission")) {
-      return NextResponse.json({ error: error.message }, { status: 409 });
-    }
-    return NextResponse.json({ error: "Failed to update admission" }, { status: 500 });
+    return respondToRouteError(error, {
+      context: "Admission update error",
+      fallbackMessage: "Failed to update admission",
+    });
   }
 }

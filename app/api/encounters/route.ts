@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { requirePermission, getClientIp, getUserAgent } from "@/lib/rbac";
 import db from "@/lib/db";
 import { publishAppointmentRealtimeEvent } from "@/lib/realtime";
+import { respondToRouteError } from "@/lib/route-error";
 
 const SAFE_DOCTOR_SELECT = {
     id: true,
@@ -70,11 +71,10 @@ export async function GET(request: NextRequest) {
 
         return NextResponse.json(encounters);
     } catch (error) {
-        console.error("Get encounters error:", error);
-        return NextResponse.json(
-            { error: "Failed to fetch encounters" },
-            { status: 500 }
-        );
+        return respondToRouteError(error, {
+            context: "Get encounters error",
+            fallbackMessage: "Failed to fetch encounters",
+        });
     }
 }
 
@@ -225,16 +225,16 @@ export async function POST(request: NextRequest) {
         publishAppointmentRealtimeEvent("updated", appointmentId);
         return NextResponse.json(encounter);
     } catch (error: any) {
-        console.error("Create encounter error:", error);
-        if (error?.code === "P2002") {
-            return NextResponse.json(
-                { error: "Encounter already exists for this appointment" },
-                { status: 409 }
-            );
-        }
-        return NextResponse.json(
-            { error: "Failed to create encounter" },
-            { status: 500 }
-        );
+        return respondToRouteError(error, {
+            context: "Create encounter error",
+            fallbackMessage: "Failed to create encounter",
+            rules: [
+                {
+                    status: 409,
+                    codes: ["P2002"],
+                    message: "Encounter already exists for this appointment",
+                },
+            ],
+        });
     }
 }

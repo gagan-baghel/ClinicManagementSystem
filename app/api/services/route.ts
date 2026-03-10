@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { serviceService } from "@/services/service-service";
 import { requireAnyPermission, requirePermission } from "@/lib/rbac";
+import { respondToRouteError } from "@/lib/route-error";
 
 export async function GET(request: NextRequest) {
     const authResult = await requireAnyPermission(request, ["services:read", "billing:read"]);
@@ -15,11 +16,10 @@ export async function GET(request: NextRequest) {
         const services = await serviceService.getAll(!includeInactive);
         return NextResponse.json(services);
     } catch (error) {
-        console.error("Get services error:", error);
-        return NextResponse.json(
-            { error: "Failed to fetch services" },
-            { status: 500 }
-        );
+        return respondToRouteError(error, {
+            context: "Get services error",
+            fallbackMessage: "Failed to fetch services",
+        });
     }
 }
 
@@ -56,10 +56,9 @@ export async function POST(request: NextRequest) {
 
         return NextResponse.json(service, { status: 201 });
     } catch (error) {
-        console.error("Create service error:", error);
-        return NextResponse.json(
-            { error: "Failed to create service" },
-            { status: 500 }
-        );
+        return respondToRouteError(error, {
+            context: "Create service error",
+            fallbackMessage: "Failed to create service",
+        });
     }
 }

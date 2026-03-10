@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requirePermission, validateRequestBody } from "@/lib/rbac";
 import { aiConfigService } from "@/services/ai-config-service";
+import { respondToRouteError } from "@/lib/route-error";
 import { updateAiConfigSchema, type UpdateAiConfigInput } from "@/lib/validation";
 
 export async function GET(request: NextRequest) {
@@ -14,8 +15,10 @@ export async function GET(request: NextRequest) {
     const config = await aiConfigService.getSummary(clinicId);
     return NextResponse.json(config);
   } catch (error) {
-    console.error("AI config get error:", error);
-    return NextResponse.json({ error: "Failed to load AI configuration" }, { status: 500 });
+    return respondToRouteError(error, {
+      context: "AI config get error",
+      fallbackMessage: "Failed to load AI configuration",
+    });
   }
 }
 
@@ -43,7 +46,9 @@ export async function PATCH(request: NextRequest) {
 
     return NextResponse.json(config);
   } catch (error) {
-    console.error("AI config update error:", error);
-    return NextResponse.json({ error: "Failed to update AI configuration" }, { status: 500 });
+    return respondToRouteError(error, {
+      context: "AI config update error",
+      fallbackMessage: "Failed to update AI configuration",
+    });
   }
 }

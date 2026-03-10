@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requirePermission, validateRequestBody } from "@/lib/rbac";
 import { admissionService } from "@/services/admission-service";
+import { respondToRouteError } from "@/lib/route-error";
 import { createAdmissionSchema, type CreateAdmissionInput } from "@/lib/validation";
 import db from "@/lib/db";
 
@@ -33,8 +34,10 @@ export async function GET(request: NextRequest) {
 
     return NextResponse.json(admissions);
   } catch (error) {
-    console.error("Admissions get error:", error);
-    return NextResponse.json({ error: "Failed to fetch admissions" }, { status: 500 });
+    return respondToRouteError(error, {
+      context: "Admissions get error",
+      fallbackMessage: "Failed to fetch admissions",
+    });
   }
 }
 
@@ -99,10 +102,9 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json(created, { status: 201 });
   } catch (error: any) {
-    console.error("Admissions create error:", error);
-    if (typeof error?.message === "string" && error.message.includes("active admission")) {
-      return NextResponse.json({ error: error.message }, { status: 409 });
-    }
-    return NextResponse.json({ error: "Failed to create admission" }, { status: 500 });
+    return respondToRouteError(error, {
+      context: "Admissions create error",
+      fallbackMessage: "Failed to create admission",
+    });
   }
 }

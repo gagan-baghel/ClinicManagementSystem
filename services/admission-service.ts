@@ -1,4 +1,5 @@
 import { Prisma } from "@prisma/client";
+import { AppError } from "@/lib/app-error";
 import db from "@/lib/db";
 
 type AdmissionStatus = "Admitted" | "UnderObservation" | "ReadyForDischarge" | "Discharged";
@@ -63,7 +64,7 @@ async function acquireActiveAdmissionLock(executor: DbExecutor, clinicId: string
     });
   } catch (error) {
     if (isUniqueConstraintError(error) || isWriteConflictError(error)) {
-      throw new Error(ACTIVE_ADMISSION_CONFLICT_MESSAGE);
+      throw new AppError(ACTIVE_ADMISSION_CONFLICT_MESSAGE, 409, "ACTIVE_ADMISSION_CONFLICT");
     }
     throw error;
   }
@@ -247,7 +248,7 @@ export const admissionService = {
     });
 
     if (existing) {
-      throw new Error(ACTIVE_ADMISSION_CONFLICT_MESSAGE);
+      throw new AppError(ACTIVE_ADMISSION_CONFLICT_MESSAGE, 409, "ACTIVE_ADMISSION_CONFLICT");
     }
 
     return db.$transaction(async (tx) => {
@@ -261,7 +262,7 @@ export const admissionService = {
       });
 
       if (activeExisting) {
-        throw new Error(ACTIVE_ADMISSION_CONFLICT_MESSAGE);
+        throw new AppError(ACTIVE_ADMISSION_CONFLICT_MESSAGE, 409, "ACTIVE_ADMISSION_CONFLICT");
       }
 
       await acquireActiveAdmissionLock(tx, input.clinicId, input.patientId);
@@ -383,7 +384,7 @@ export const admissionService = {
     });
 
     if (!admission) {
-      throw new Error("Admission not found");
+      throw new AppError("Admission not found", 404, "ADMISSION_NOT_FOUND");
     }
 
     const status = normalizeStatus(input.status);

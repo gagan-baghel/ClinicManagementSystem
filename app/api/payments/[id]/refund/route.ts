@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { requirePermission, getClientIp, getUserAgent } from "@/lib/rbac";
 import { billingService } from "@/services/billing-service";
 import db from "@/lib/db";
+import { respondToRouteError } from "@/lib/route-error";
 
 type RouteContext = { params: Promise<{ id: string }> };
 
@@ -49,16 +50,9 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
 
     return NextResponse.json(bill);
   } catch (error: any) {
-    console.error("Refund payment error:", error);
-    if (typeof error?.message === "string") {
-      if (
-        error.message.includes("not found") ||
-        error.message.includes("refund") ||
-        error.message.includes("Refund")
-      ) {
-        return NextResponse.json({ error: error.message }, { status: 400 });
-      }
-    }
-    return NextResponse.json({ error: "Failed to refund payment" }, { status: 500 });
+    return respondToRouteError(error, {
+      context: "Refund payment error",
+      fallbackMessage: "Failed to refund payment",
+    });
   }
 }

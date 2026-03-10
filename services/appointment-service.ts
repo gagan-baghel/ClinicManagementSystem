@@ -1,4 +1,5 @@
 import db from "@/lib/db";
+import { AppError } from "@/lib/app-error";
 import { Appointment, Prisma } from "@prisma/client";
 import {
     AppointmentStatus,
@@ -84,7 +85,7 @@ function isWriteConflictError(error: unknown) {
 
 function assertSlotAligned(minutes: number) {
     if (minutes % SLOT_MINUTES !== 0) {
-        throw new Error(`Appointment time must be in ${SLOT_MINUTES}-minute intervals`);
+        throw new AppError(`Appointment time must be in ${SLOT_MINUTES}-minute intervals`, 400, "INVALID_SLOT_INTERVAL");
     }
 }
 
@@ -131,7 +132,7 @@ async function acquireAppointmentSlotLock(executor: DbExecutor, doctorId: string
         });
     } catch (error) {
         if (isUniqueConstraintError(error) || isWriteConflictError(error)) {
-            throw new Error(SLOT_CONFLICT_MESSAGE);
+            throw new AppError(SLOT_CONFLICT_MESSAGE, 409, "APPOINTMENT_SLOT_CONFLICT");
         }
         throw error;
     }
@@ -195,7 +196,7 @@ async function assertDoctorAssignable(doctorId: string) {
     });
 
     if (!doctor || doctor.role !== "doctor" || !doctor.isActive) {
-        throw new Error("Selected doctor is unavailable");
+        throw new AppError("Selected doctor is unavailable", 400, "DOCTOR_UNAVAILABLE");
     }
 }
 
@@ -304,31 +305,31 @@ export const appointmentService = {
         const appointmentTime = data.time as string;
 
         if (!doctorId) {
-            throw new Error("Doctor ID is required");
+            throw new AppError("Doctor ID is required", 400, "DOCTOR_ID_REQUIRED");
         }
 
         await assertDoctorAssignable(doctorId);
 
         const requestedMinutes = parseTimeToMinutes(appointmentTime);
         if (requestedMinutes === null) {
-            throw new Error("Invalid appointment time format");
+            throw new AppError("Invalid appointment time format", 400, "INVALID_APPOINTMENT_TIME");
         }
         assertSlotAligned(requestedMinutes);
 
         const isEmergencyOverride = Boolean(options?.allowOutsideWorkingHours);
         const isUrgent = (data.priority as string) === "Urgent";
         if (isEmergencyOverride && !isUrgent) {
-            throw new Error("Emergency override is allowed only for urgent appointments.");
+            throw new AppError("Emergency override is allowed only for urgent appointments.", 400, "INVALID_EMERGENCY_OVERRIDE");
         }
 
         if (!isWithinClinicHours(requestedMinutes) && !(isEmergencyOverride && isUrgent)) {
-            throw new Error("Appointment is outside clinic working hours (09:00-18:00)");
+            throw new AppError("Appointment is outside clinic working hours (09:00-18:00)", 400, "OUTSIDE_WORKING_HOURS");
         }
 
         const scheduledAt = new Date(appointmentDate);
         scheduledAt.setHours(Math.floor(requestedMinutes / 60), requestedMinutes % 60, 0, 0);
         if (scheduledAt.getTime() < Date.now() - 60_000) {
-            throw new Error("Appointment cannot be scheduled in the past");
+            throw new AppError("Appointment cannot be scheduled in the past", 400, "APPOINTMENT_IN_PAST");
         }
 
         const { dayStart, dayEnd } = getDayRange(appointmentDate);
@@ -351,7 +352,7 @@ export const appointmentService = {
         });
 
         if (hasConflict) {
-            throw new Error(SLOT_CONFLICT_MESSAGE);
+            throw new AppError(SLOT_CONFLICT_MESSAGE, 409, "APPOINTMENT_SLOT_CONFLICT");
         }
 
         const patientId = data.patient?.connect?.id;
@@ -367,7 +368,7 @@ export const appointmentService = {
                 select: { id: true },
             });
             if (duplicate) {
-                throw new Error("This patient is already scheduled with this doctor at the same date and time");
+                throw new AppError("This patient is already scheduled with this doctor at the same date and time", 409, "DUPLICATE_APPOINTMENT");
             }
         }
 
@@ -408,7 +409,7 @@ export const appointmentService = {
             });
 
             if (!existing) {
-                throw new Error("Appointment not found");
+                throw new AppError("Appointment not found", 404, "APPOINTMENT_NOT_FOUND");
             }
 
             const nextDoctorId = data.doctorId || existing.doctorId;
@@ -417,37 +418,37 @@ export const appointmentService = {
             const nextPriority = (data.priority as string) || existing.priority;
 
             if (Number.isNaN(nextDate.getTime())) {
-                throw new Error("Invalid appointment date");
+                throw new AppError("Invalid appointment date", 400, "INVALID_APPOINTMENT_DATE");
             }
 
             await assertDoctorAssignable(nextDoctorId);
 
             const nextMinutes = parseTimeToMinutes(nextTime);
             if (nextMinutes === null) {
-                throw new Error("Invalid appointment time format");
+                throw new AppError("Invalid appointment time format", 400, "INVALID_APPOINTMENT_TIME");
             }
             assertSlotAligned(nextMinutes);
 
             const existingMinutes = parseTimeToMinutes(existing.time);
             if (existingMinutes === null) {
-                throw new Error("Existing appointment has invalid time format");
+                throw new AppError("Existing appointment has invalid time format", 400, "INVALID_EXISTING_APPOINTMENT_TIME");
             }
             assertSlotAligned(existingMinutes);
 
             const isEmergencyOverride = Boolean(options?.allowOutsideWorkingHours);
             const isUrgent = nextPriority === "Urgent";
             if (isEmergencyOverride && !isUrgent) {
-                throw new Error("Emergency override is allowed only for urgent appointments.");
+                throw new AppError("Emergency override is allowed only for urgent appointments.", 400, "INVALID_EMERGENCY_OVERRIDE");
             }
 
             if (!isWithinClinicHours(nextMinutes) && !(isEmergencyOverride && isUrgent)) {
-                throw new Error("Appointment is outside clinic working hours (09:00-18:00)");
+                throw new AppError("Appointment is outside clinic working hours (09:00-18:00)", 400, "OUTSIDE_WORKING_HOURS");
             }
 
             const scheduledAt = new Date(nextDate);
             scheduledAt.setHours(Math.floor(nextMinutes / 60), nextMinutes % 60, 0, 0);
             if (scheduledAt.getTime() < Date.now() - 60_000) {
-                throw new Error("Appointment cannot be scheduled in the past");
+                throw new AppError("Appointment cannot be scheduled in the past", 400, "APPOINTMENT_IN_PAST");
             }
 
             const { dayStart, dayEnd } = getDayRange(nextDate);
@@ -471,7 +472,7 @@ export const appointmentService = {
             });
 
             if (hasConflict) {
-                throw new Error(SLOT_CONFLICT_MESSAGE);
+                throw new AppError(SLOT_CONFLICT_MESSAGE, 409, "APPOINTMENT_SLOT_CONFLICT");
             }
 
             const currentSlotKey = buildAppointmentSlotKey(existing.doctorId, existing.date, existingMinutes);
@@ -518,7 +519,7 @@ export const appointmentService = {
         actor?: StatusActor
     ): Promise<Appointment> => {
         if (!isAppointmentStatus(status)) {
-            throw new Error("Invalid appointment status");
+            throw new AppError("Invalid appointment status", 400, "INVALID_APPOINTMENT_STATUS");
         }
 
         const nextStatus = status as AppointmentStatus;
@@ -539,11 +540,11 @@ export const appointmentService = {
             });
 
             if (!existing) {
-                throw new Error("Appointment not found");
+                throw new AppError("Appointment not found", 404, "APPOINTMENT_NOT_FOUND");
             }
 
             if (!isAppointmentStatus(existing.status)) {
-                throw new Error("Appointment has invalid current status");
+                throw new AppError("Appointment has invalid current status", 400, "INVALID_CURRENT_APPOINTMENT_STATUS");
             }
 
             const currentStatus = existing.status as AppointmentStatus;
@@ -556,7 +557,7 @@ export const appointmentService = {
                         include: { patient: true },
                     });
                 }
-                throw new Error(`Status changed by another user. Current status is ${existing.status}. Please refresh.`);
+                throw new AppError(`Status changed by another user. Current status is ${existing.status}. Please refresh.`, 409, "APPOINTMENT_STATUS_STALE");
             }
 
             if (nextStatus === currentStatus) {
@@ -567,25 +568,25 @@ export const appointmentService = {
             }
 
             if (!canTransitionAppointmentStatus(currentStatus, nextStatus)) {
-                throw new Error(`Invalid status transition from ${currentStatus} to ${nextStatus}`);
+                throw new AppError(`Invalid status transition from ${currentStatus} to ${nextStatus}`, 400, "INVALID_APPOINTMENT_STATUS_TRANSITION");
             }
 
             if (actor) {
                 if (actor.role === "doctor" && existing.doctorId !== actor.id) {
-                    throw new Error("Doctor can only update appointments assigned to them.");
+                    throw new AppError("Doctor can only update appointments assigned to them.", 403, "DOCTOR_APPOINTMENT_FORBIDDEN");
                 }
 
                 if (!canRoleTransitionAppointmentStatus(actor.role, currentStatus, nextStatus)) {
-                    throw new Error(`${actor.role} role cannot move appointment from ${currentStatus} to ${nextStatus}`);
+                    throw new AppError(`${actor.role} role cannot move appointment from ${currentStatus} to ${nextStatus}`, 403, "APPOINTMENT_ROLE_TRANSITION_FORBIDDEN");
                 }
             }
 
             if (nextStatus === "InProgress") {
                 if (!actor || (actor.role !== "doctor" && actor.role !== "admin")) {
-                    throw new Error("Only doctor or admin can start consultation.");
+                    throw new AppError("Only doctor or admin can start consultation.", 403, "CONSULTATION_START_FORBIDDEN");
                 }
                 if (actor.role === "doctor" && existing.doctorId !== actor.id) {
-                    throw new Error("Doctor can only start consultation for assigned patients.");
+                    throw new AppError("Doctor can only start consultation for assigned patients.", 403, "CONSULTATION_START_ASSIGNMENT_FORBIDDEN");
                 }
 
                 const { dayStart, dayEnd } = getUtcDayRange(existing.date);
@@ -603,7 +604,7 @@ export const appointmentService = {
                 });
 
                 if (alreadyInProgress) {
-                    throw new Error("Doctor already has a patient in progress. Complete current diagnosis before sending next patient.");
+                    throw new AppError("Doctor already has a patient in progress. Complete current diagnosis before sending next patient.", 409, "DOCTOR_ALREADY_IN_PROGRESS");
                 }
 
                 if (!existing.encounter) {
@@ -624,10 +625,10 @@ export const appointmentService = {
 
             if (nextStatus === "Completed") {
                 if (!existing.encounter) {
-                    throw new Error("Start consultation first before marking diagnosis complete.");
+                    throw new AppError("Start consultation first before marking diagnosis complete.", 400, "CONSULTATION_NOT_STARTED");
                 }
                 if (!existing.encounter?.prescription && !options?.allowNoPrescription) {
-                    throw new Error("Cannot mark diagnosis complete before saving prescription.");
+                    throw new AppError("Cannot mark diagnosis complete before saving prescription.", 400, "PRESCRIPTION_REQUIRED");
                 }
 
                 await tx.encounter.update({
@@ -699,12 +700,12 @@ export const appointmentService = {
                     include: { patient: true },
                 });
                 if (!latest) {
-                    throw new Error("Appointment not found");
+                    throw new AppError("Appointment not found", 404, "APPOINTMENT_NOT_FOUND");
                 }
                 if (latest.status === nextStatus) {
                     return latest;
                 }
-                throw new Error(`Status changed by another user. Current status is ${latest.status}. Please refresh.`);
+                throw new AppError(`Status changed by another user. Current status is ${latest.status}. Please refresh.`, 409, "APPOINTMENT_STATUS_STALE");
             }
 
             transitionFromStatus = currentStatus;
@@ -751,7 +752,7 @@ export const appointmentService = {
     cancel: async (id: string, reason: string, actor?: StatusActor): Promise<Appointment> => {
         const cancellationReason = String(reason || "").trim();
         if (cancellationReason.length < 3) {
-            throw new Error("Cancellation reason is required");
+            throw new AppError("Cancellation reason is required", 400, "CANCELLATION_REASON_REQUIRED");
         }
 
         return await appointmentService.updateStatus(

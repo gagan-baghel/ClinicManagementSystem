@@ -89,7 +89,7 @@ export default function UsersPage() {
 
     return (
         <div className="space-y-6">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
                 <div>
                     <h1 className="text-3xl font-bold tracking-tight">User Management</h1>
                     <p className="text-muted-foreground">
@@ -171,7 +171,8 @@ export default function UsersPage() {
                 </CardHeader>
                 <CardContent>
                     <Tabs value={activeTab} onValueChange={setActiveTab}>
-                        <TabsList>
+                        <div className="overflow-x-auto pb-1">
+                        <TabsList className="h-auto min-w-max gap-1">
                             <TabsTrigger value="all">All Users</TabsTrigger>
                             <TabsTrigger value="admins">Admins</TabsTrigger>
                             <TabsTrigger value="doctors">Doctors</TabsTrigger>
@@ -179,6 +180,7 @@ export default function UsersPage() {
                             <TabsTrigger value="active">Active</TabsTrigger>
                             <TabsTrigger value="inactive">Inactive</TabsTrigger>
                         </TabsList>
+                        </div>
 
                         <div className="mt-4">
                             {loading ? (

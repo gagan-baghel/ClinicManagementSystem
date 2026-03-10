@@ -1,5 +1,6 @@
 import { z } from "zod";
 import db from "@/lib/db";
+import { AppError } from "@/lib/app-error";
 import { aiConfigService } from "@/services/ai-config-service";
 
 const evidenceSourceSchema = z.enum([
@@ -772,7 +773,7 @@ async function fetchClinicalContext(input: InsightRequest): Promise<ContextBundl
   });
 
   if (!patient) {
-    throw new Error("Patient not found");
+    throw new AppError("Patient not found", 404, "PATIENT_NOT_FOUND");
   }
 
   const appointment = input.appointmentId

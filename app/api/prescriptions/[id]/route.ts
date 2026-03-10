@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getClientIp, getUserAgent, requireAnyPermission, requirePermission } from "@/lib/rbac";
 import { prescriptionService } from "@/services/prescription-service";
 import db from "@/lib/db";
+import { respondToRouteError } from "@/lib/route-error";
 
 type RouteContext = { params: Promise<{ id: string }> };
 
@@ -24,11 +25,10 @@ export async function GET(request: NextRequest, { params }: RouteContext) {
 
         return NextResponse.json(prescription);
     } catch (error) {
-        console.error("Get prescription error:", error);
-        return NextResponse.json(
-            { error: "Failed to fetch prescription" },
-            { status: 500 }
-        );
+        return respondToRouteError(error, {
+            context: "Get prescription error",
+            fallbackMessage: "Failed to fetch prescription",
+        });
     }
 }
 
@@ -146,10 +146,9 @@ export async function PATCH(request: NextRequest, { params }: RouteContext) {
 
         return NextResponse.json(updated);
     } catch (error) {
-        console.error("Update prescription error:", error);
-        return NextResponse.json(
-            { error: "Failed to update prescription" },
-            { status: 500 }
-        );
+        return respondToRouteError(error, {
+            context: "Update prescription error",
+            fallbackMessage: "Failed to update prescription",
+        });
     }
 }

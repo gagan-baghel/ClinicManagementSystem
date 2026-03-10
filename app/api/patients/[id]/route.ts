@@ -3,6 +3,7 @@ import { patientService } from "@/services/patient-service";
 import { requireAnyPermission, getClientIp, getUserAgent } from "@/lib/rbac";
 import db from "@/lib/db";
 import { normalizeIndianPhone } from "@/lib/india";
+import { respondToRouteError } from "@/lib/route-error";
 
 type RouteContext = { params: Promise<{ id: string }> };
 
@@ -28,11 +29,10 @@ export async function GET(
 
         return NextResponse.json(patient);
     } catch (error) {
-        console.error("Get patient error:", error);
-        return NextResponse.json(
-            { error: "Failed to fetch patient" },
-            { status: 500 }
-        );
+        return respondToRouteError(error, {
+            context: "Get patient error",
+            fallbackMessage: "Failed to fetch patient",
+        });
     }
 }
 
@@ -153,19 +153,17 @@ export async function PATCH(
 
         return NextResponse.json(updatedPatient);
     } catch (error: any) {
-        console.error("Update patient error:", error);
-
-        // Handle duplicate phone number
-        if (error.code === 'P2002' && error.meta?.target?.includes('phone')) {
-            return NextResponse.json(
-                { error: "A patient with this phone number already exists" },
-                { status: 409 }
-            );
-        }
-
-        return NextResponse.json(
-            { error: "Failed to update patient" },
-            { status: 500 }
-        );
+        return respondToRouteError(error, {
+            context: "Update patient error",
+            fallbackMessage: "Failed to update patient",
+            rules: [
+                {
+                    status: 409,
+                    codes: ["P2002"],
+                    includes: ["phone"],
+                    message: "A patient with this phone number already exists",
+                },
+            ],
+        });
     }
 }

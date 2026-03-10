@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requirePermission, getClientIp, getUserAgent } from "@/lib/rbac";
 import db from "@/lib/db";
+import { respondToRouteError } from "@/lib/route-error";
 
 type RouteContext = { params: Promise<{ id: string }> };
 const SAFE_DOCTOR_SELECT = {
@@ -72,11 +73,10 @@ export async function GET(
 
         return NextResponse.json(encounter);
     } catch (error) {
-        console.error("Get encounter error:", error);
-        return NextResponse.json(
-            { error: "Failed to fetch encounter" },
-            { status: 500 }
-        );
+        return respondToRouteError(error, {
+            context: "Get encounter error",
+            fallbackMessage: "Failed to fetch encounter",
+        });
     }
 }
 
@@ -212,10 +212,9 @@ export async function PATCH(
 
         return NextResponse.json(encounter);
     } catch (error) {
-        console.error("Update encounter error:", error);
-        return NextResponse.json(
-            { error: "Failed to update encounter" },
-            { status: 500 }
-        );
+        return respondToRouteError(error, {
+            context: "Update encounter error",
+            fallbackMessage: "Failed to update encounter",
+        });
     }
 }

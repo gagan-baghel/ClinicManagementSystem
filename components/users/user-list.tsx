@@ -119,7 +119,7 @@ export function UserList({ users, onUserUpdated }: UserListProps) {
 
     return (
         <div className="rounded-md border">
-            <Table>
+            <Table className="min-w-[720px]">
                 <TableHeader>
                     <TableRow>
                         <TableHead>Name</TableHead>
@@ -141,7 +141,7 @@ export function UserList({ users, onUserUpdated }: UserListProps) {
                         users.map((user) => (
                             <TableRow key={user.id}>
                                 <TableCell className="font-medium">{user.name}</TableCell>
-                                <TableCell>{user.email}</TableCell>
+                                <TableCell className="max-w-[220px] break-words">{user.email}</TableCell>
                                 <TableCell>
                                     <Badge variant={getRoleBadgeVariant(user.role)}>
                                         {user.role.charAt(0).toUpperCase() + user.role.slice(1)}

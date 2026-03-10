@@ -175,7 +175,7 @@ export function ReportsView() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div>
           <h2 className="text-2xl font-bold tracking-tight">Reports</h2>
           <p className="text-muted-foreground">Live operational and financial metrics</p>
@@ -185,12 +185,12 @@ export function ReportsView() {
             </p>
           )}
         </div>
-        <div className="flex gap-2">
-          <Button variant="outline" onClick={() => fetchStats(true)} disabled={refreshing}>
+        <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
+          <Button className="w-full sm:w-auto" variant="outline" onClick={() => fetchStats(true)} disabled={refreshing}>
             {refreshing ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
             Refresh
           </Button>
-          <Button onClick={exportCsv}>
+          <Button className="w-full sm:w-auto" onClick={exportCsv}>
             <Download className="h-4 w-4 mr-2" />
             Export Summary
           </Button>
@@ -285,14 +285,14 @@ export function ReportsView() {
           <CardDescription>Latest appointments and billing events</CardDescription>
         </CardHeader>
         <CardContent>
-          <Table>
+          <Table className="min-w-[640px]">
             <TableHeader>
               <TableRow>
-                <TableHead>Type</TableHead>
-                <TableHead>Description</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead>Amount</TableHead>
-                <TableHead>Date</TableHead>
+                <TableHead className="min-w-[100px]">Type</TableHead>
+                <TableHead className="min-w-[220px]">Description</TableHead>
+                <TableHead className="min-w-[120px]">Status</TableHead>
+                <TableHead className="min-w-[120px]">Amount</TableHead>
+                <TableHead className="min-w-[180px]">Date</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>

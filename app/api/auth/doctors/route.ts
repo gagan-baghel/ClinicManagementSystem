@@ -5,6 +5,7 @@ import {
     DOCTOR_DIRECTORY_RESPONSE_CACHE_TTL_MS,
     doctorDirectoryResponseCache,
 } from "@/lib/route-response-caches";
+import { respondToRouteError } from "@/lib/route-error";
 import { withMemoryResponseCache } from "@/lib/server-response-cache";
 
 export async function GET(request: NextRequest) {
@@ -38,11 +39,9 @@ export async function GET(request: NextRequest) {
 
         return NextResponse.json(doctors);
     } catch (error) {
-        console.error("Get doctors error:", error);
-
-        return NextResponse.json(
-            { error: "Failed to fetch doctors" },
-            { status: 500 }
-        );
+        return respondToRouteError(error, {
+            context: "Get doctors error",
+            fallbackMessage: "Failed to fetch doctors",
+        });
     }
 }

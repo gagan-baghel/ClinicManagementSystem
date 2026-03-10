@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requirePermission, validateRequestBody } from "@/lib/rbac";
 import { admissionService } from "@/services/admission-service";
+import { respondToRouteError } from "@/lib/route-error";
 import { createAdmissionUpdateSchema, type CreateAdmissionUpdateInput } from "@/lib/validation";
 
 type RouteContext = { params: Promise<{ id: string }> };
@@ -46,10 +47,9 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
 
     return NextResponse.json(created, { status: 201 });
   } catch (error: any) {
-    console.error("Admission update create error:", error);
-    if (typeof error?.message === "string" && error.message.includes("active admission")) {
-      return NextResponse.json({ error: error.message }, { status: 409 });
-    }
-    return NextResponse.json({ error: "Failed to save admission update" }, { status: 500 });
+    return respondToRouteError(error, {
+      context: "Admission update create error",
+      fallbackMessage: "Failed to save admission update",
+    });
   }
 }

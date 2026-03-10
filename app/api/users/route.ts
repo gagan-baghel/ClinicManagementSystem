@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import db from "@/lib/db";
 import { requirePermission } from "@/lib/rbac";
+import { respondToRouteError } from "@/lib/route-error";
 
 export async function GET(request: NextRequest) {
     try {
@@ -49,10 +50,9 @@ export async function GET(request: NextRequest) {
 
         return NextResponse.json({ users });
     } catch (error) {
-        console.error("Error fetching users:", error);
-        return NextResponse.json(
-            { error: "Internal Server Error" },
-            { status: 500 }
-        );
+        return respondToRouteError(error, {
+            context: "Error fetching users",
+            fallbackMessage: "Internal Server Error",
+        });
     }
 }

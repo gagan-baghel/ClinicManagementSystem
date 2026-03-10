@@ -3,6 +3,7 @@ import { prescriptionService } from "@/services/prescription-service";
 import { requirePermission, requireAnyPermission, getClientIp, getUserAgent } from "@/lib/rbac";
 import db from "@/lib/db";
 import { publishAppointmentRealtimeEvent } from "@/lib/realtime";
+import { respondToRouteError } from "@/lib/route-error";
 
 function isObjectId(value: string | undefined | null) {
     return !!value && /^[a-fA-F0-9]{24}$/.test(value);
@@ -41,11 +42,10 @@ export async function GET(request: NextRequest) {
         const prescriptions = await prescriptionService.getAll(filter);
         return NextResponse.json(prescriptions);
     } catch (error) {
-        console.error("Get prescriptions error:", error);
-        return NextResponse.json(
-            { error: "Failed to fetch prescriptions" },
-            { status: 500 }
-        );
+        return respondToRouteError(error, {
+            context: "Get prescriptions error",
+            fallbackMessage: "Failed to fetch prescriptions",
+        });
     }
 }
 
@@ -270,37 +270,37 @@ export async function POST(request: NextRequest) {
         }
         return NextResponse.json(prescription, { status: 201 });
     } catch (error: any) {
-        console.error("Create prescription error:", error);
-
-        if (error.code === "DUPLICATE_ENCOUNTER" || (error.code === 'P2002' && error.meta?.target?.includes('encounterId'))) {
-            return NextResponse.json(
-                { error: "A prescription already exists for this encounter" },
-                { status: 409 }
-            );
-        }
-        if (
-            error.code === "ENCOUNTER_NOT_FOUND" ||
-            error.code === "APPOINTMENT_NOT_FOUND" ||
-            error.code === "PATIENT_MISMATCH" ||
-            error.code === "FORBIDDEN_ENCOUNTER" ||
-            error.code === "FORBIDDEN_APPOINTMENT"
-        ) {
-            return NextResponse.json(
-                { error: error.message },
-                { status: 400 }
-            );
-        }
-
-        if (error?.code === "P2028") {
-            return NextResponse.json(
-                { error: "Request timed out while saving prescription. Please retry." },
-                { status: 503 }
-            );
-        }
-
-        return NextResponse.json(
-            { error: "Failed to create prescription" },
-            { status: 500 }
-        );
+        return respondToRouteError(error, {
+            context: "Create prescription error",
+            fallbackMessage: "Failed to create prescription",
+            rules: [
+                {
+                    status: 409,
+                    codes: ["DUPLICATE_ENCOUNTER"],
+                    message: "A prescription already exists for this encounter",
+                },
+                {
+                    status: 409,
+                    codes: ["P2002"],
+                    includes: ["encounterId"],
+                    message: "A prescription already exists for this encounter",
+                },
+                {
+                    status: 400,
+                    codes: [
+                        "ENCOUNTER_NOT_FOUND",
+                        "APPOINTMENT_NOT_FOUND",
+                        "PATIENT_MISMATCH",
+                        "FORBIDDEN_ENCOUNTER",
+                        "FORBIDDEN_APPOINTMENT",
+                    ],
+                },
+                {
+                    status: 503,
+                    codes: ["P2028"],
+                    message: "Request timed out while saving prescription. Please retry.",
+                },
+            ],
+        });
     }
 }

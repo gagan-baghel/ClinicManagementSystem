@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { requirePermission, getClientIp, getUserAgent } from "@/lib/rbac";
 import { billingService } from "@/services/billing-service";
 import db from "@/lib/db";
+import { respondToRouteError } from "@/lib/route-error";
 
 type RouteContext = { params: Promise<{ id: string }> };
 
@@ -38,17 +39,9 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
 
     return NextResponse.json(bill);
   } catch (error: any) {
-    console.error("Void bill error:", error);
-    if (typeof error?.message === "string") {
-      if (
-        error.message.includes("reason") ||
-        error.message.includes("not found") ||
-        error.message.includes("already void") ||
-        error.message.includes("Refund payment")
-      ) {
-        return NextResponse.json({ error: error.message }, { status: 400 });
-      }
-    }
-    return NextResponse.json({ error: "Failed to void bill" }, { status: 500 });
+    return respondToRouteError(error, {
+      context: "Void bill error",
+      fallbackMessage: "Failed to void bill",
+    });
   }
 }

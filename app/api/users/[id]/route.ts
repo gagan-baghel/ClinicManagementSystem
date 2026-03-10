@@ -4,6 +4,7 @@ import { requirePermission, getClientIp, getUserAgent } from "@/lib/rbac";
 import { z } from "zod";
 import { ROLE_LIMITS } from "@/config/roles";
 import { invalidateUserDirectoryResponseCaches } from "@/lib/route-response-caches";
+import { respondToRouteError } from "@/lib/route-error";
 
 const updateUserSchema = z.object({
     isActive: z.boolean().optional(),
@@ -202,10 +203,9 @@ export async function PATCH(
         invalidateUserDirectoryResponseCaches();
         return NextResponse.json({ user: updatedUser });
     } catch (error) {
-        console.error("Error updating user:", error);
-        return NextResponse.json(
-            { error: "Internal Server Error" },
-            { status: 500 }
-        );
+        return respondToRouteError(error, {
+            context: "Error updating user",
+            fallbackMessage: "Internal Server Error",
+        });
     }
 }

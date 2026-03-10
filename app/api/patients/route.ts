@@ -4,6 +4,7 @@ import { requireAnyPermission, validateRequestBody, getClientIp, getUserAgent } 
 import db from "@/lib/db";
 import { createPatientSchema, type CreatePatientInput } from "@/lib/validation";
 import { normalizeIndianPhone } from "@/lib/india";
+import { respondToRouteError } from "@/lib/route-error";
 
 const MAX_PAGE_LIMIT = 100;
 
@@ -30,16 +31,11 @@ export async function GET(request: NextRequest) {
         const patients = await patientService.getAll(filter, pagination);
         return NextResponse.json(patients);
     } catch (error) {
-        // Log full error server-side, return safe message to client
-        console.error("[patients.get] error", {
-            requestId,
-            query: Object.fromEntries(new URL(request.url).searchParams.entries()),
-            error: error instanceof Error ? error.message : String(error),
+        return respondToRouteError(error, {
+            context: `[patients.get] ${requestId}`,
+            fallbackMessage: "Failed to fetch patients",
+            extraPayload: { requestId },
         });
-        return NextResponse.json(
-            { error: "Failed to fetch patients", requestId },
-            { status: 500 }
-        );
     }
 }
 
@@ -107,28 +103,17 @@ export async function POST(request: NextRequest) {
 
         return NextResponse.json(patient, { status: 201 });
     } catch (error: unknown) {
-        // Log full error server-side only — never expose stack traces to clients
-        console.error("[patients.create] error", {
-            requestId,
-            error: error instanceof Error ? { name: error.name, message: error.message, code: (error as NodeJS.ErrnoException).code } : String(error),
+        return respondToRouteError(error, {
+            context: `[patients.create] ${requestId}`,
+            fallbackMessage: "Failed to create patient",
+            extraPayload: { requestId },
+            rules: [
+                {
+                    status: 409,
+                    codes: ["P2002"],
+                    message: "A patient with this phone number already exists",
+                },
+            ],
         });
-
-        // Handle duplicate phone number (Prisma P2002)
-        if (
-            error !== null &&
-            typeof error === "object" &&
-            "code" in error &&
-            (error as { code?: string }).code === "P2002"
-        ) {
-            return NextResponse.json(
-                { error: "A patient with this phone number already exists", requestId },
-                { status: 409 }
-            );
-        }
-
-        return NextResponse.json(
-            { error: "Failed to create patient", requestId },
-            { status: 500 }
-        );
     }
 }

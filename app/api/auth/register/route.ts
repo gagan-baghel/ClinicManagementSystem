@@ -3,6 +3,7 @@ import db from "@/lib/db";
 import * as bcrypt from "bcryptjs";
 import { requirePermission, getClientIp, getUserAgent } from "@/lib/rbac";
 import { validateRequestBody } from "@/lib/rbac";
+import { respondToRouteError } from "@/lib/route-error";
 import { createUserSchema, type CreateUserInput } from "@/lib/validation";
 import { ROLE_LIMITS } from "@/config/roles";
 
@@ -97,10 +98,9 @@ export async function POST(request: NextRequest) {
             }
         }, { status: 201 });
     } catch (error) {
-        console.error("User registration error:", error);
-        return NextResponse.json(
-            { error: "Internal Server Error" },
-            { status: 500 }
-        );
+        return respondToRouteError(error, {
+            context: "User registration error",
+            fallbackMessage: "Internal Server Error",
+        });
     }
 }

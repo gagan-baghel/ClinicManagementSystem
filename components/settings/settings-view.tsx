@@ -285,23 +285,25 @@ export function SettingsView() {
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between gap-4">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div>
           <h2 className="text-2xl font-bold tracking-tight">Settings</h2>
           <p className="text-muted-foreground">Admin controls for platform users and services</p>
         </div>
-        <Button variant="outline" onClick={() => loadData(true)} disabled={refreshing}>
+        <Button className="w-full sm:w-auto" variant="outline" onClick={() => loadData(true)} disabled={refreshing}>
           {refreshing ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <RefreshCw className="mr-2 h-4 w-4" />}
           Refresh
         </Button>
       </div>
 
       <Tabs defaultValue="users" className="space-y-4">
-        <TabsList>
-          <TabsTrigger value="users">Users</TabsTrigger>
-          <TabsTrigger value="services">Services</TabsTrigger>
-          <TabsTrigger value="ai">AI Assistant</TabsTrigger>
-        </TabsList>
+        <div className="overflow-x-auto pb-1">
+          <TabsList className="h-auto min-w-max gap-1">
+            <TabsTrigger value="users">Users</TabsTrigger>
+            <TabsTrigger value="services">Services</TabsTrigger>
+            <TabsTrigger value="ai">AI Assistant</TabsTrigger>
+          </TabsList>
+        </div>
 
         <TabsContent value="users">
           <Card>
@@ -317,7 +319,7 @@ export function SettingsView() {
               </div>
             </CardHeader>
             <CardContent className="space-y-4">
-              <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-4">
                 <Input
                   placeholder="Search name or email"
                   value={searchUser}
@@ -349,7 +351,7 @@ export function SettingsView() {
                 </div>
               </div>
 
-              <Table>
+              <Table className="min-w-[720px]">
                 <TableHeader>
                   <TableRow>
                     <TableHead>Name</TableHead>
@@ -363,7 +365,7 @@ export function SettingsView() {
                   {filteredUsers.map((platformUser) => (
                     <TableRow key={platformUser.id}>
                       <TableCell className="font-medium">{platformUser.name}</TableCell>
-                      <TableCell>{platformUser.email}</TableCell>
+                      <TableCell className="max-w-[220px] break-words">{platformUser.email}</TableCell>
                       <TableCell className="capitalize">
                         {platformUser.role === "admin" ? (
                           <Badge variant="destructive">Admin</Badge>
@@ -412,7 +414,7 @@ export function SettingsView() {
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
-              <div className="grid grid-cols-[1fr_160px_auto] gap-2">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_160px_auto]">
                 <div>
                   <Label className="sr-only">Service Name</Label>
                   <Input
@@ -430,13 +432,13 @@ export function SettingsView() {
                     onChange={(e) => setNewService({ ...newService, price: e.target.value })}
                   />
                 </div>
-                <Button onClick={createService} disabled={savingService}>
+                <Button className="w-full sm:w-auto" onClick={createService} disabled={savingService}>
                   {savingService ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4 mr-1" />}
                   Add
                 </Button>
               </div>
 
-              <Table>
+              <Table className="min-w-[560px]">
                 <TableHeader>
                   <TableRow>
                     <TableHead>Name</TableHead>

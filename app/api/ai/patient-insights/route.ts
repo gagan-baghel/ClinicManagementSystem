@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAnyPermission, validateRequestBody } from "@/lib/rbac";
 import { clinicalAiService } from "@/services/clinical-ai-service";
+import { respondToRouteError } from "@/lib/route-error";
 import { patientInsightRequestSchema, type PatientInsightRequestInput } from "@/lib/validation";
 
 export async function POST(request: NextRequest) {
@@ -36,7 +37,9 @@ export async function POST(request: NextRequest) {
       });
     }
 
-    console.error("Patient AI insight error:", error);
-    return NextResponse.json({ error: message }, { status: 500 });
+    return respondToRouteError(error, {
+      context: "Patient AI insight error",
+      fallbackMessage: message,
+    });
   }
 }

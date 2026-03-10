@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireAnyPermission } from "@/lib/rbac";
 import { billingService } from "@/services/billing-service";
 import { isPaymentMethod } from "@/lib/india";
+import { respondToRouteError } from "@/lib/route-error";
 
 type RouteContext = { params: Promise<{ id: string }> };
 
@@ -24,11 +25,10 @@ export async function GET(request: NextRequest, { params }: RouteContext) {
 
         return NextResponse.json(bill);
     } catch (error) {
-        console.error("Get bill error:", error);
-        return NextResponse.json(
-            { error: "Failed to fetch bill" },
-            { status: 500 }
-        );
+        return respondToRouteError(error, {
+            context: "Get bill error",
+            fallbackMessage: "Failed to fetch bill",
+        });
     }
 }
 
@@ -102,24 +102,9 @@ export async function PATCH(request: NextRequest, { params }: RouteContext) {
 
         return NextResponse.json(updated);
     } catch (error: any) {
-        console.error("Update bill error:", error);
-        if (typeof error?.message === "string" && (
-            error.message.includes("Bill") ||
-            error.message.includes("Tax") ||
-            error.message.includes("Discount") ||
-            error.message.includes("Paid amount") ||
-            error.message.includes("payment method") ||
-            error.message.includes("Final bill") ||
-            error.message.includes("Voided bill")
-        )) {
-            return NextResponse.json(
-                { error: error.message },
-                { status: 400 }
-            );
-        }
-        return NextResponse.json(
-            { error: "Failed to update bill" },
-            { status: 500 }
-        );
+        return respondToRouteError(error, {
+            context: "Update bill error",
+            fallbackMessage: "Failed to update bill",
+        });
     }
 }

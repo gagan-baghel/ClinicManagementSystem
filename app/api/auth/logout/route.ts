@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { logoutUser, getSession } from "@/lib/auth";
 import db from "@/lib/db";
 import { getClientIp, getUserAgent } from "@/lib/rbac";
+import { respondToRouteError } from "@/lib/route-error";
 
 export async function POST(request: NextRequest) {
     try {
@@ -24,7 +25,9 @@ export async function POST(request: NextRequest) {
         await logoutUser();
         return NextResponse.json({ success: true });
     } catch (error) {
-        console.error("Logout error:", error);
-        return NextResponse.json({ error: "Internal Server Error" }, { status: 500 });
+        return respondToRouteError(error, {
+            context: "Logout error",
+            fallbackMessage: "Internal Server Error",
+        });
     }
 }

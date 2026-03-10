@@ -1,4 +1,5 @@
 import db from "@/lib/db";
+import { AppError } from "@/lib/app-error";
 import { Prescription, Prisma } from "@prisma/client";
 
 interface PrescriptionFilter {
@@ -158,7 +159,7 @@ export const prescriptionService = {
         });
 
         if (!existing) {
-            throw new Error("Prescription not found");
+            throw new AppError("Prescription not found", 404, "PRESCRIPTION_NOT_FOUND");
         }
 
         return await db.$transaction(async (tx) => {

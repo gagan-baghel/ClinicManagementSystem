@@ -89,23 +89,23 @@ export default function DashboardLayout({
           "sticky top-0 z-20 border-b border-white/50 bg-white/70 px-4 py-3 backdrop-blur dark:border-slate-800/85 dark:bg-slate-950/65 md:px-6",
           isDashboardRoute ? "hidden md:block" : "",
         )}>
-          <div className="flex items-center gap-4">
+          <div className="flex flex-wrap items-start gap-3 sm:items-center sm:gap-4">
             {/* Mobile Menu Button */}
             <Button variant="ghost" size="sm" className="md:hidden" onClick={() => setIsMobileSidebarOpen(true)}>
               <Menu className="h-5 w-5" />
             </Button>
 
-            <div className="flex flex-1 items-center gap-3">
+            <div className="flex min-w-0 flex-1 items-center gap-3">
               <BrandBadge compact iconSize="sm" />
-              <div>
+              <div className="min-w-0">
                 <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-primary/80 dark:text-blue-200/85">
                   {brandConfig.name}
                 </p>
-                <h1 className="text-xl font-semibold capitalize text-foreground">{getCurrentView().replace("-", " ")}</h1>
+                <h1 className="truncate text-xl font-semibold capitalize text-foreground">{getCurrentView().replace("-", " ")}</h1>
               </div>
             </div>
 
-            <div className="rounded-full border border-primary/20 bg-primary/5 px-3 py-1 text-sm text-primary dark:border-blue-400/30 dark:bg-blue-500/10 dark:text-blue-100">
+            <div className="hidden rounded-full border border-primary/20 bg-primary/5 px-3 py-1 text-sm text-primary dark:border-blue-400/30 dark:bg-blue-500/10 dark:text-blue-100 sm:inline-flex">
               <span className="font-medium">{user.name}</span>
               <span className="ml-2 text-xs capitalize opacity-80">{user.role}</span>
             </div>
@@ -117,11 +117,11 @@ export default function DashboardLayout({
         </div>
 
         {/* Main Content */}
-        <main className="flex-1 overflow-x-hidden p-4 pb-24 md:p-6 md:pb-6">{children}</main>
+        <main className="flex-1 overflow-x-hidden p-4 pb-[calc(env(safe-area-inset-bottom)+6rem)] md:p-6 md:pb-6">{children}</main>
       </div>
 
       <nav className="fixed inset-x-0 bottom-0 z-40 border-t border-primary/20 bg-slate-950/95 backdrop-blur md:hidden">
-        <div className="grid grid-cols-5 gap-1 px-2 pb-2 pt-2">
+        <div className="grid grid-cols-5 gap-1 px-2 pb-[calc(env(safe-area-inset-bottom)+0.5rem)] pt-2">
           {mobileNavItems.map((item) => {
             const active = pathname === item.href || pathname.startsWith(`${item.href}/`)
             return (

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { serviceService } from "@/services/service-service";
 import { requirePermission } from "@/lib/rbac";
+import { respondToRouteError } from "@/lib/route-error";
 
 type RouteContext = { params: Promise<{ id: string }> };
 
@@ -34,10 +35,9 @@ export async function PATCH(
         const service = await serviceService.update(id, updateData);
         return NextResponse.json(service);
     } catch (error) {
-        console.error("Update service error:", error);
-        return NextResponse.json(
-            { error: "Failed to update service" },
-            { status: 500 }
-        );
+        return respondToRouteError(error, {
+            context: "Update service error",
+            fallbackMessage: "Failed to update service",
+        });
     }
 }

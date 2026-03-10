@@ -1,4 +1,5 @@
 import db from "@/lib/db";
+import { AppError } from "@/lib/app-error";
 import { Service, Prisma } from "@prisma/client";
 
 export const serviceService = {
@@ -55,7 +56,7 @@ export const serviceService = {
         const service = await db.service.findUnique({ where: { id } });
 
         if (!service) {
-            throw new Error("Service not found");
+            throw new AppError("Service not found", 404, "SERVICE_NOT_FOUND");
         }
 
         return await db.service.update({

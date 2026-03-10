@@ -9,6 +9,7 @@ import {
     appointmentListResponseCache,
     invalidateSchedulingResponseCaches,
 } from "@/lib/route-response-caches";
+import { respondToRouteError } from "@/lib/route-error";
 import { withMemoryResponseCache } from "@/lib/server-response-cache";
 
 export async function GET(request: NextRequest) {
@@ -99,11 +100,10 @@ export async function GET(request: NextRequest) {
 
         return NextResponse.json(appointments);
     } catch (error) {
-        console.error("Get appointments error:", error);
-        return NextResponse.json(
-            { error: "Failed to fetch appointments" },
-            { status: 500 }
-        );
+        return respondToRouteError(error, {
+            context: "Get appointments error",
+            fallbackMessage: "Failed to fetch appointments",
+        });
     }
 }
 
@@ -184,44 +184,17 @@ export async function POST(request: NextRequest) {
         publishAppointmentRealtimeEvent("created", appointment.id);
         return NextResponse.json(appointment, { status: 201 });
     } catch (error: any) {
-        console.error("Create appointment error:", error);
-
-        if (error?.code === "P2025") {
-            return NextResponse.json(
-                { error: "Selected patient or doctor was not found" },
-                { status: 400 }
-            );
-        }
-
-        if (typeof error?.message === "string") {
-            if (
-                error.message.includes("time slot") ||
-                error.message.includes("already scheduled")
-            ) {
-                return NextResponse.json(
-                    { error: error.message },
-                    { status: 409 }
-                );
-            }
-            if (
-                error.message.includes("working hours") ||
-                error.message.includes("time format") ||
-                error.message.includes("minute intervals") ||
-                error.message.includes("in the past") ||
-                error.message.includes("Emergency override") ||
-                error.message.includes("unavailable")
-            ) {
-                return NextResponse.json(
-                    { error: error.message },
-                    { status: 400 }
-                );
-            }
-        }
-
-        return NextResponse.json(
-            { error: "Failed to create appointment" },
-            { status: 500 }
-        );
+        return respondToRouteError(error, {
+            context: "Create appointment error",
+            fallbackMessage: "Failed to create appointment",
+            rules: [
+                {
+                    status: 400,
+                    codes: ["P2025"],
+                    message: "Selected patient or doctor was not found",
+                },
+            ],
+        });
     }
 }
 
@@ -260,51 +233,16 @@ export async function PATCH(request: NextRequest) {
         publishAppointmentRealtimeEvent("updated", updated.id);
         return NextResponse.json(updated);
     } catch (error: any) {
-        console.error("Update appointment error:", error);
-
-        if (error?.code === "P2028") {
-            return NextResponse.json(
-                { error: "System is busy processing appointment updates. Please retry." },
-                { status: 503 }
-            );
-        }
-
-        if (typeof error?.message === "string") {
-            if (error.message.includes("Status changed by another user")) {
-                return NextResponse.json(
-                    { error: error.message },
-                    { status: 409 }
-                );
-            }
-            if (error.message.includes("time slot")) {
-                return NextResponse.json(
-                    { error: error.message },
-                    { status: 409 }
-                );
-            }
-            if (
-                error.message.includes("already has a patient in progress") ||
-                error.message.includes("before saving prescription") ||
-                error.message.includes("Appointment not found") ||
-                error.message.includes("Invalid appointment status") ||
-                error.message.includes("Invalid status transition") ||
-                error.message.includes("cannot move appointment") ||
-                error.message.includes("Doctor can only update appointments") ||
-                error.message.includes("Only doctor or admin can start consultation") ||
-                error.message.includes("Doctor can only start consultation") ||
-                error.message.includes("Start consultation first") ||
-                error.message.includes("Cancellation reason is required")
-            ) {
-                return NextResponse.json(
-                    { error: error.message },
-                    { status: 400 }
-                );
-            }
-        }
-
-        return NextResponse.json(
-            { error: "Failed to update appointment" },
-            { status: 500 }
-        );
+        return respondToRouteError(error, {
+            context: "Update appointment error",
+            fallbackMessage: "Failed to update appointment",
+            rules: [
+                {
+                    status: 503,
+                    codes: ["P2028"],
+                    message: "System is busy processing appointment updates. Please retry.",
+                },
+            ],
+        });
     }
 }

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { billingService } from "@/services/billing-service";
 import { requireAnyPermission, validateRequestBody, getClientIp, getUserAgent } from "@/lib/rbac";
 import db from "@/lib/db";
+import { respondToRouteError } from "@/lib/route-error";
 import { createBillSchema, type CreateBillInput } from "@/lib/validation";
 
 const MAX_PAGE_LIMIT = 100;
@@ -40,8 +41,10 @@ export async function GET(request: NextRequest) {
         const bills = await billingService.getAll(filter as Parameters<typeof billingService.getAll>[0], pagination);
         return NextResponse.json(bills);
     } catch (error) {
-        console.error("Get bills error:", error);
-        return NextResponse.json({ error: "Failed to fetch bills" }, { status: 500 });
+        return respondToRouteError(error, {
+            context: "Get bills error",
+            fallbackMessage: "Failed to fetch bills",
+        });
     }
 }
 
@@ -91,17 +94,9 @@ export async function POST(request: NextRequest) {
 
         return NextResponse.json(bill, { status: 201 });
     } catch (error: unknown) {
-        console.error("Create bill error:", error);
-        // Propagate known domain/validation errors from the service layer
-        if (error instanceof Error && error.message) {
-            const knownPhrases = ["Bill", "Encounter", "Tax", "Discount", "Paid amount", "payment method", "active bill", "Patient does not match"];
-            if (knownPhrases.some((p) => error.message.includes(p))) {
-                return NextResponse.json(
-                    { error: error.message },
-                    { status: error.message.includes("active bill") ? 409 : 400 }
-                );
-            }
-        }
-        return NextResponse.json({ error: "Failed to create bill" }, { status: 500 });
+        return respondToRouteError(error, {
+            context: "Create bill error",
+            fallbackMessage: "Failed to create bill",
+        });
     }
 }

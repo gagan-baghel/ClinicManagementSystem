@@ -1,4 +1,5 @@
 import db from "@/lib/db";
+import { AppError } from "@/lib/app-error";
 import { Bill, Prisma } from "@prisma/client";
 import { PaymentMethod, isPaymentMethod } from "@/lib/india";
 
@@ -57,9 +58,9 @@ async function acquireEncounterBillingLock(executor: DbExecutor, encounterId: st
                 key: buildEncounterBillingKey(encounterId),
             },
         });
-    } catch (error) {
+  } catch (error) {
         if (isUniqueConstraintError(error) || isWriteConflictError(error)) {
-            throw new Error(ACTIVE_BILL_CONFLICT_MESSAGE);
+            throw new AppError(ACTIVE_BILL_CONFLICT_MESSAGE, 409, "ACTIVE_BILL_CONFLICT");
         }
         throw error;
     }
@@ -142,11 +143,11 @@ export const billingService = {
                 });
 
                 if (!encounter) {
-                    throw new Error("Encounter not found for billing");
+                    throw new AppError("Encounter not found for billing", 404, "ENCOUNTER_NOT_FOUND_FOR_BILLING");
                 }
 
                 if (encounter.patientId !== data.patientId) {
-                    throw new Error("Patient does not match encounter");
+                    throw new AppError("Patient does not match encounter", 400, "BILLING_PATIENT_MISMATCH");
                 }
 
                 const existingBill = await findActiveBillByEncounter(tx, data.encounterId);
@@ -219,12 +220,12 @@ export const billingService = {
         dueDate?: Date;
     }): Promise<Bill> => {
         if (!data.encounterId) {
-            throw new Error("Encounter ID is required for billing");
+            throw new AppError("Encounter ID is required for billing", 400, "BILLING_ENCOUNTER_REQUIRED");
         }
         const encounterId = data.encounterId;
 
         if (!data.items || data.items.length === 0) {
-            throw new Error("Bill must contain at least one item");
+            throw new AppError("Bill must contain at least one item", 400, "BILL_ITEMS_REQUIRED");
         }
 
         const normalizedItems = data.items
@@ -235,11 +236,11 @@ export const billingService = {
             .filter((item) => item.description.length > 0 && Number.isFinite(item.amount) && item.amount > 0);
 
         if (normalizedItems.length === 0) {
-            throw new Error("Bill items must have valid description and positive amount");
+            throw new AppError("Bill items must have valid description and positive amount", 400, "INVALID_BILL_ITEMS");
         }
 
         if (!isPaymentMethod(data.paymentMethod)) {
-            throw new Error("Invalid payment method");
+            throw new AppError("Invalid payment method", 400, "INVALID_PAYMENT_METHOD");
         }
 
         const subtotal = normalizedItems.reduce((sum, item) => sum + item.amount, 0);
@@ -249,23 +250,23 @@ export const billingService = {
         const paidAmount = Number(data.paidAmount || 0);
 
         if (!Number.isFinite(tax) || tax < 0) {
-            throw new Error("Tax must be a non-negative number");
+            throw new AppError("Tax must be a non-negative number", 400, "INVALID_TAX");
         }
 
         if (!Number.isFinite(discount) || discount < 0) {
-            throw new Error("Discount must be a non-negative number");
+            throw new AppError("Discount must be a non-negative number", 400, "INVALID_DISCOUNT");
         }
 
         if (totalAmount < 0) {
-            throw new Error("Total amount cannot be negative");
+            throw new AppError("Total amount cannot be negative", 400, "NEGATIVE_TOTAL_AMOUNT");
         }
 
         if (!Number.isFinite(paidAmount) || paidAmount < 0) {
-            throw new Error("Paid amount must be a non-negative number");
+            throw new AppError("Paid amount must be a non-negative number", 400, "INVALID_PAID_AMOUNT");
         }
 
         if (paidAmount - totalAmount > 0.01) {
-            throw new Error("Paid amount cannot exceed total amount");
+            throw new AppError("Paid amount cannot exceed total amount", 400, "PAID_AMOUNT_EXCEEDS_TOTAL");
         }
 
         const refundedAmount = 0;
@@ -282,16 +283,16 @@ export const billingService = {
             });
 
             if (!encounter) {
-                throw new Error("Encounter not found for billing");
+                throw new AppError("Encounter not found for billing", 404, "ENCOUNTER_NOT_FOUND_FOR_BILLING");
             }
 
             if (encounter.patientId !== data.patientId) {
-                throw new Error("Patient does not match encounter");
+                throw new AppError("Patient does not match encounter", 400, "BILLING_PATIENT_MISMATCH");
             }
 
             const existing = await hasActiveBillForEncounter(tx, encounterId);
             if (existing) {
-                throw new Error(ACTIVE_BILL_CONFLICT_MESSAGE);
+                throw new AppError(ACTIVE_BILL_CONFLICT_MESSAGE, 409, "ACTIVE_BILL_CONFLICT");
             }
 
             await acquireEncounterBillingLock(tx, encounterId);
@@ -398,7 +399,7 @@ export const billingService = {
             });
 
             if (!existing) {
-                throw new Error("Bill not found");
+                throw new AppError("Bill not found", 404, "BILL_NOT_FOUND");
             }
 
             const existingBillStatus: BillStatus =
@@ -409,7 +410,7 @@ export const billingService = {
                 derivePaymentStatus(existing.totalAmount, Number(existing.paidAmount || 0), Number(existing.refundedAmount || 0));
 
             if (existingBillStatus === "VOID") {
-                throw new Error("Voided bill cannot be updated");
+                throw new AppError("Voided bill cannot be updated", 400, "VOID_BILL_UPDATE_FORBIDDEN");
             }
 
             const addItems = (data.addItems || [])
@@ -425,12 +426,12 @@ export const billingService = {
                 data.discount !== undefined;
 
             if (existingBillStatus === "FINAL" && hasStructuralEdit) {
-                throw new Error("Final bill cannot be edited. Void and reissue instead.");
+                throw new AppError("Final bill cannot be edited. Void and reissue instead.", 400, "FINAL_BILL_EDIT_FORBIDDEN");
             }
 
             const nextPaymentMethod = data.paymentMethod || (existing.paymentMethod as PaymentMethod);
             if (!isPaymentMethod(nextPaymentMethod)) {
-                throw new Error("Invalid payment method");
+                throw new AppError("Invalid payment method", 400, "INVALID_PAYMENT_METHOD");
             }
 
             const currentSubtotal = existing.items.reduce((sum, item) => sum + item.amount, 0);
@@ -440,30 +441,30 @@ export const billingService = {
             const totalAmount = nextSubtotal + nextTax - nextDiscount;
 
             if (!Number.isFinite(nextTax) || nextTax < 0) {
-                throw new Error("Tax must be a non-negative number");
+                throw new AppError("Tax must be a non-negative number", 400, "INVALID_TAX");
             }
 
             if (!Number.isFinite(nextDiscount) || nextDiscount < 0) {
-                throw new Error("Discount must be a non-negative number");
+                throw new AppError("Discount must be a non-negative number", 400, "INVALID_DISCOUNT");
             }
 
             if (totalAmount < 0) {
-                throw new Error("Total amount cannot be negative");
+                throw new AppError("Total amount cannot be negative", 400, "NEGATIVE_TOTAL_AMOUNT");
             }
 
             const nextPaidAmount =
                 data.paidAmount !== undefined ? Number(data.paidAmount) : Number(existing.paidAmount || 0);
 
             if (!Number.isFinite(nextPaidAmount) || nextPaidAmount < 0) {
-                throw new Error("Paid amount must be a non-negative number");
+                throw new AppError("Paid amount must be a non-negative number", 400, "INVALID_PAID_AMOUNT");
             }
 
             if (nextPaidAmount - totalAmount > 0.01) {
-                throw new Error("Paid amount cannot exceed total amount");
+                throw new AppError("Paid amount cannot exceed total amount", 400, "PAID_AMOUNT_EXCEEDS_TOTAL");
             }
 
             if (nextPaidAmount + 0.01 < Number(existing.paidAmount || 0)) {
-                throw new Error("Paid amount cannot be reduced from this endpoint");
+                throw new AppError("Paid amount cannot be reduced from this endpoint", 400, "PAID_AMOUNT_REDUCTION_FORBIDDEN");
             }
 
             if (addItems.length > 0) {
@@ -505,13 +506,13 @@ export const billingService = {
     voidBill: async (id: string, reason: string): Promise<Bill> => {
         const voidReason = String(reason || "").trim();
         if (voidReason.length < 3) {
-            throw new Error("Void reason is required");
+            throw new AppError("Void reason is required", 400, "VOID_REASON_REQUIRED");
         }
 
         return await db.$transaction(async (tx) => {
             const existing = await tx.bill.findUnique({ where: { id } });
             if (!existing) {
-                throw new Error("Bill not found");
+                throw new AppError("Bill not found", 404, "BILL_NOT_FOUND");
             }
 
             const existingBillStatus: BillStatus =
@@ -522,11 +523,11 @@ export const billingService = {
                 derivePaymentStatus(existing.totalAmount, Number(existing.paidAmount || 0), Number(existing.refundedAmount || 0));
 
             if (existingBillStatus === "VOID") {
-                throw new Error("Bill is already void");
+                throw new AppError("Bill is already void", 409, "BILL_ALREADY_VOID");
             }
 
             if (existingPaymentStatus === "PAID" || existingPaymentStatus === "PARTIAL") {
-                throw new Error("Refund payment before voiding this bill");
+                throw new AppError("Refund payment before voiding this bill", 400, "BILL_REFUND_REQUIRED_BEFORE_VOID");
             }
 
             const updated = await tx.bill.update({
@@ -555,7 +556,7 @@ export const billingService = {
         return await db.$transaction(async (tx) => {
             const existing = await tx.bill.findUnique({ where: { id } });
             if (!existing) {
-                throw new Error("Bill not found");
+                throw new AppError("Bill not found", 404, "BILL_NOT_FOUND");
             }
 
             const existingBillStatus: BillStatus =
@@ -566,22 +567,22 @@ export const billingService = {
                 derivePaymentStatus(existing.totalAmount, Number(existing.paidAmount || 0), Number(existing.refundedAmount || 0));
 
             if (existingBillStatus === "VOID") {
-                throw new Error("Cannot refund a voided bill");
+                throw new AppError("Cannot refund a voided bill", 400, "VOID_BILL_REFUND_FORBIDDEN");
             }
 
             if (existingPaymentStatus !== "PAID" && existingPaymentStatus !== "PARTIAL") {
-                throw new Error("No payment available to refund");
+                throw new AppError("No payment available to refund", 400, "NO_PAYMENT_TO_REFUND");
             }
 
             const maxRefund = Number(existing.paidAmount || 0);
             const requestedRefund = amount !== undefined ? Number(amount) : maxRefund;
 
             if (!Number.isFinite(requestedRefund) || requestedRefund <= 0) {
-                throw new Error("Refund amount must be a positive number");
+                throw new AppError("Refund amount must be a positive number", 400, "INVALID_REFUND_AMOUNT");
             }
 
             if (requestedRefund - maxRefund > 0.01) {
-                throw new Error("Refund amount cannot exceed paid amount");
+                throw new AppError("Refund amount cannot exceed paid amount", 400, "REFUND_EXCEEDS_PAID_AMOUNT");
             }
 
             const nextPaidAmount = Math.max(0, maxRefund - requestedRefund);

@@ -7,6 +7,7 @@ import {
     DASHBOARD_RESPONSE_CACHE_TTL_MS,
     dashboardResponseCache,
 } from "@/lib/route-response-caches";
+import { respondToRouteError } from "@/lib/route-error";
 import { withMemoryResponseCache } from "@/lib/server-response-cache";
 
 type DashboardStatsPayload = {
@@ -280,10 +281,9 @@ export async function GET(request: NextRequest) {
 
         return NextResponse.json(stats);
     } catch (error) {
-        console.error("Get dashboard stats error:", error);
-        return NextResponse.json(
-            { error: "Failed to fetch dashboard statistics" },
-            { status: 500 }
-        );
+        return respondToRouteError(error, {
+            context: "Get dashboard stats error",
+            fallbackMessage: "Failed to fetch dashboard statistics",
+        });
     }
 }

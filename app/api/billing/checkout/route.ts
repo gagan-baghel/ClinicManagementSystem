@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireAnyPermission, getClientIp, getUserAgent } from "@/lib/rbac";
 import { billingService } from "@/services/billing-service";
 import db from "@/lib/db";
+import { respondToRouteError } from "@/lib/route-error";
 
 function isObjectId(value: string) {
   return /^[a-fA-F0-9]{24}$/.test(value);
@@ -81,14 +82,9 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({ bill, created }, { status: created ? 201 : 200 });
   } catch (error: any) {
-    console.error("Billing checkout error:", error);
-    if (typeof error?.message === "string" && (
-      error.message.includes("active bill") ||
-      error.message.includes("Encounter") ||
-      error.message.includes("Patient does not match")
-    )) {
-      return NextResponse.json({ error: error.message }, { status: error.message.includes("active bill") ? 409 : 400 });
-    }
-    return NextResponse.json({ error: "Failed to create checkout bill" }, { status: 500 });
+    return respondToRouteError(error, {
+      context: "Billing checkout error",
+      fallbackMessage: "Failed to create checkout bill",
+    });
   }
 }
