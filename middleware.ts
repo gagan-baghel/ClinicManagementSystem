@@ -1,7 +1,6 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 import { rateLimiter } from '@/lib/rate-limit';
-import { jwtVerify } from 'jose';
 
 // Rate limiting only for sensitive auth endpoints.
 // Business APIs are intentionally excluded to avoid blocking active sessions.
@@ -9,26 +8,6 @@ const rateLimitConfig: Record<string, { limit: number; window: number }> = {
     '/api/auth/login': { limit: 5, window: 60000 }, // 5 requests per minute
     '/api/auth/register': { limit: 3, window: 60000 }, // 3 requests per minute
     '/api/auth/makeadmin': { limit: 5, window: 60000 }, // 5 requests per minute
-};
-
-const PROTECTED_PREFIXES = [
-    '/dashboard',
-    '/patients',
-    '/add-patient',
-    '/appointments',
-    '/billing',
-    '/reports',
-    '/settings',
-    '/users',
-    '/queue',
-    '/prescriptions',
-    '/admissions',
-];
-
-const ROLE_ROUTES: Record<string, string[]> = {
-    admin: ['/dashboard', '/users', '/settings', '/reports', '/patients', '/add-patient', '/appointments', '/queue', '/prescriptions', '/billing', '/admissions'],
-    receptionist: ['/dashboard', '/patients', '/add-patient', '/appointments', '/queue', '/billing', '/admissions'],
-    doctor: ['/dashboard', '/queue', '/prescriptions', '/patients', '/reports', '/appointments', '/admissions'],
 };
 
 /** Allowed CORS origins — update NEXT_PUBLIC_APP_URL in your env for production */
@@ -41,55 +20,13 @@ function getAllowedOrigins(): string[] {
     return origins;
 }
 
-function isProtectedPath(pathname: string) {
-    return PROTECTED_PREFIXES.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`));
-}
-
-async function getSessionRole(request: NextRequest): Promise<string | null> {
-    const session = request.cookies.get('session')?.value;
-    if (!session) return null;
-
-    const secret = process.env.JWT_SECRET_KEY || process.env.NEXTAUTH_SECRET;
-    if (!secret) return null;
-
-    try {
-        const key = new TextEncoder().encode(secret);
-        const { payload } = await jwtVerify(session, key, {
-            algorithms: ['HS256'],
-            issuer: 'clinic-management',
-            audience: 'clinic-users',
-        });
-        return (payload as Record<string, any>)?.user?.role || null;
-    } catch {
-        return null;
-    }
-}
-
 export async function middleware(request: NextRequest) {
     const { pathname } = request.nextUrl;
     const requestId = request.headers.get('x-request-id') || crypto.randomUUID();
 
-    // Route protection (second layer) for app pages
+    // App routes are gated client-side through AuthContext and role-aware pages.
+    // Keep middleware focused on request IDs, security headers, and API protections.
     if (!pathname.startsWith('/api')) {
-        if (isProtectedPath(pathname)) {
-            const role = await getSessionRole(request);
-            if (!role) {
-                const response = NextResponse.redirect(new URL('/', request.url));
-                response.headers.set('x-request-id', requestId);
-                return response;
-            }
-
-            const allowed = ROLE_ROUTES[role] || [];
-            const allowedForPath = allowed.some(
-                (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`)
-            );
-            if (!allowedForPath) {
-                const response = NextResponse.redirect(new URL('/dashboard', request.url));
-                response.headers.set('x-request-id', requestId);
-                return response;
-            }
-        }
-
         const response = NextResponse.next();
         response.headers.set('x-request-id', requestId);
         return response;
@@ -173,13 +110,20 @@ export async function middleware(request: NextRequest) {
 // Configure which routes the middleware should run on
 export const config = {
     matcher: [
-        /*
-         * Match all request paths except for the ones starting with:
-         * - _next/static (static files)
-         * - _next/image (image optimization files)
-         * - favicon.ico (favicon file)
-         * - public folder
-         */
-        '/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)',
+        '/',
+        '/admin/login',
+        '/makeadmin',
+        '/dashboard/:path*',
+        '/patients/:path*',
+        '/add-patient/:path*',
+        '/appointments/:path*',
+        '/billing/:path*',
+        '/reports/:path*',
+        '/settings/:path*',
+        '/users/:path*',
+        '/queue/:path*',
+        '/prescriptions/:path*',
+        '/admissions/:path*',
+        '/api/:path*',
     ],
 };

@@ -37,6 +37,7 @@ interface ServiceRow {
 export function SettingsView() {
   const { user: currentUser } = useAuth()
   const { toast } = useToast()
+  const isAdmin = currentUser?.role === "admin"
 
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
@@ -110,8 +111,23 @@ export function SettingsView() {
   }, [toast])
 
   useEffect(() => {
-    loadData()
-  }, [loadData])
+    if (isAdmin) {
+      loadData()
+    }
+  }, [isAdmin, loadData])
+
+  if (!currentUser) {
+    return (
+      <div className="flex items-center justify-center py-12 text-muted-foreground">
+        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+        Loading settings...
+      </div>
+    )
+  }
+
+  if (!isAdmin) {
+    return null
+  }
 
   const filteredUsers = useMemo(() => {
     return users.filter((u) => {

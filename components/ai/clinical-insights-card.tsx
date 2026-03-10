@@ -64,6 +64,11 @@ type InsightResponse = {
   model: string;
 };
 
+type InsightUnavailableResponse = {
+  unavailable: true;
+  message: string;
+};
+
 interface ClinicalInsightsCardProps {
   patientId: string;
   appointmentId?: string;
@@ -128,8 +133,15 @@ export function ClinicalInsightsCard({
         return;
       }
 
+      const payload = response.data as InsightResponse | InsightUnavailableResponse;
+      if ("unavailable" in payload && payload.unavailable) {
+        setData(null);
+        setError(payload.message);
+        return;
+      }
+
       setError(null);
-      setData(response.data as InsightResponse);
+      setData(payload as InsightResponse);
     });
   };
 

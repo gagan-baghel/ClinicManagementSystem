@@ -25,6 +25,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const pathname = usePathname();
 
     useEffect(() => {
+        let cancelled = false;
+
         // Check for active session on load
         const checkSession = async () => {
             const attempt = async () => {
@@ -34,6 +36,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                     const res = await fetch("/api/auth/me", { credentials: "include", signal: controller.signal });
                     if (!res.ok) return null;
                     return await res.json();
+                } catch (error) {
+                    if (cancelled || (error as Error)?.name === "AbortError") {
+                        return null;
+                    }
+                    throw error;
                 } finally {
                     clearTimeout(timeout);
                 }
@@ -42,8 +49,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                 let userData = await attempt();
                 if (!userData) {
                     await new Promise((resolve) => setTimeout(resolve, 400));
+                    if (cancelled) return;
                     userData = await attempt();
                 }
+
+                if (cancelled) return;
 
                 if (userData) {
                     setUser(userData);
@@ -51,13 +61,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                     setUser(null);
                 }
             } catch (err) {
+                if (cancelled) return;
                 console.error("Session check failed", err);
                 setUser(null);
             } finally {
-                setIsLoading(false);
+                if (!cancelled) {
+                    setIsLoading(false);
+                }
             }
         };
         checkSession();
+
+        return () => {
+            cancelled = true;
+        };
     }, []);
 
     const loginWithCredentials = async (

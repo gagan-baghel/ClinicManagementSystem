@@ -7,6 +7,7 @@ import { CreateUserDialog } from "@/components/users/create-user-dialog"
 import { UserList } from "@/components/users/user-list"
 import { Users, UserPlus } from "lucide-react"
 import { Skeleton } from "@/components/ui/skeleton"
+import { useAuth } from "@/contexts/AuthContext"
 
 interface User {
     id: string
@@ -19,6 +20,7 @@ interface User {
 }
 
 export default function UsersPage() {
+    const { user, isLoading } = useAuth()
     const [users, setUsers] = useState<User[]>([])
     const [loading, setLoading] = useState(true)
     const [activeTab, setActiveTab] = useState("all")
@@ -39,8 +41,24 @@ export default function UsersPage() {
     }
 
     useEffect(() => {
-        fetchUsers()
-    }, [])
+        if (user?.role === "admin") {
+            fetchUsers()
+        }
+    }, [user?.role])
+
+    if (isLoading || !user) {
+        return (
+            <div className="space-y-2">
+                <Skeleton className="h-12 w-full" />
+                <Skeleton className="h-12 w-full" />
+                <Skeleton className="h-12 w-full" />
+            </div>
+        )
+    }
+
+    if (user.role !== "admin") {
+        return null
+    }
 
     const filterUsers = (role?: string, status?: string) => {
         return users.filter((user) => {

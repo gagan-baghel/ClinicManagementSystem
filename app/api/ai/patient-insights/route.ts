@@ -27,10 +27,16 @@ export async function POST(request: NextRequest) {
     return NextResponse.json(insight);
   } catch (error) {
     const message = error instanceof Error ? error.message : "Failed to generate AI insight";
-    const status = message.toLowerCase().includes("not configured") || message.toLowerCase().includes("disabled")
-      ? 503
-      : 500;
+    const isUnavailable = message.toLowerCase().includes("not configured") || message.toLowerCase().includes("disabled");
+
+    if (isUnavailable) {
+      return NextResponse.json({
+        unavailable: true,
+        message,
+      });
+    }
+
     console.error("Patient AI insight error:", error);
-    return NextResponse.json({ error: message }, { status });
+    return NextResponse.json({ error: message }, { status: 500 });
   }
 }

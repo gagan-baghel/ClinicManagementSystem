@@ -8,6 +8,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { api } from "@/lib/api-client"
 import { useToast } from "@/hooks/use-toast"
 import { formatCurrency, formatDateTimeForDisplay, formatStatusLabel } from "@/lib/utils"
+import { useAuth } from "@/contexts/AuthContext"
 
 interface DashboardStats {
   totalRevenue: number
@@ -38,6 +39,7 @@ interface ReportExtras {
 }
 
 export function ReportsView() {
+  const { user } = useAuth()
   const [stats, setStats] = useState<DashboardStats | null>(null)
   const [extras, setExtras] = useState<ReportExtras>({
     activeUsers: null,
@@ -49,6 +51,7 @@ export function ReportsView() {
   const [refreshing, setRefreshing] = useState(false)
   const [lastUpdatedAt, setLastUpdatedAt] = useState<Date | null>(null)
   const { toast } = useToast()
+  const isAdmin = user?.role === "admin"
 
   const fetchStats = useCallback(async (isRefresh = false) => {
     if (isRefresh) {
@@ -59,7 +62,7 @@ export function ReportsView() {
 
     const [statsRes, usersRes, servicesRes] = await Promise.all([
       api.dashboard.getStats<DashboardStats>(),
-      api.users.getAll(),
+      isAdmin ? api.users.getAll() : Promise.resolve(null),
       api.services.getAll({ active: "all" }),
     ])
 
@@ -77,13 +80,19 @@ export function ReportsView() {
 
     setStats(statsRes.data)
 
-    if (!usersRes.error && usersRes.data) {
+    if (usersRes && !usersRes.error && usersRes.data) {
       const users = Array.isArray((usersRes.data as any).users) ? (usersRes.data as any).users : []
       const activeUsers = users.filter((u: any) => u.isActive).length
       setExtras((prev) => ({
         ...prev,
         activeUsers,
         inactiveUsers: users.length - activeUsers,
+      }))
+    } else if (!isAdmin) {
+      setExtras((prev) => ({
+        ...prev,
+        activeUsers: null,
+        inactiveUsers: null,
       }))
     }
 
@@ -100,19 +109,32 @@ export function ReportsView() {
     setLastUpdatedAt(new Date())
     setLoading(false)
     setRefreshing(false)
-  }, [toast])
+  }, [isAdmin, toast])
 
   useEffect(() => {
-    fetchStats()
-  }, [fetchStats])
+    if (user) {
+      fetchStats()
+    }
+  }, [fetchStats, user])
 
   useEffect(() => {
+    if (!user) return
+
     const timer = setInterval(() => {
       fetchStats(true)
     }, 30000)
 
     return () => clearInterval(timer)
-  }, [fetchStats])
+  }, [fetchStats, user])
+
+  if (!user) {
+    return (
+      <div className="flex items-center justify-center py-12 text-muted-foreground">
+        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+        Loading reports...
+      </div>
+    )
+  }
 
   const exportCsv = () => {
     if (!stats) return
@@ -215,24 +237,28 @@ export function ReportsView() {
       </div>
 
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-medium">Active Users</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">{extras.activeUsers ?? 0}</div>
-            <Activity className="h-4 w-4 text-muted-foreground mt-2" />
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-medium">Inactive Users</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">{extras.inactiveUsers ?? 0}</div>
-            <Activity className="h-4 w-4 text-muted-foreground mt-2" />
-          </CardContent>
-        </Card>
+        {isAdmin ? (
+          <>
+            <Card>
+              <CardHeader className="pb-2">
+                <CardTitle className="text-sm font-medium">Active Users</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <div className="text-2xl font-bold">{extras.activeUsers ?? 0}</div>
+                <Activity className="h-4 w-4 text-muted-foreground mt-2" />
+              </CardContent>
+            </Card>
+            <Card>
+              <CardHeader className="pb-2">
+                <CardTitle className="text-sm font-medium">Inactive Users</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <div className="text-2xl font-bold">{extras.inactiveUsers ?? 0}</div>
+                <Activity className="h-4 w-4 text-muted-foreground mt-2" />
+              </CardContent>
+            </Card>
+          </>
+        ) : null}
         <Card>
           <CardHeader className="pb-2">
             <CardTitle className="text-sm font-medium">Active Services</CardTitle>
