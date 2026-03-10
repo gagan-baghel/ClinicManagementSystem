@@ -26,7 +26,7 @@ class ApiClient {
     private defaultReadRetries: number = 1;
     private defaultWriteRetries: number = 0;
     private defaultRetryDelay: number = 150;
-    private defaultGetCacheTtlMs: number = 1500;
+    private defaultGetCacheTtlMs: number = 5000;
     private getCache = new Map<string, { expiresAt: number; response: ApiResponse<unknown> }>();
     private inFlightGets = new Map<string, Promise<ApiResponse<unknown>>>();
 
@@ -64,6 +64,7 @@ class ApiClient {
 
     private clearGetCaches() {
         this.getCache.clear();
+        this.inFlightGets.clear();
     }
 
     private emitBackendStatus(online: boolean, message?: string) {
@@ -258,6 +259,10 @@ class ApiClient {
         return this.request<T>(endpoint, { ...options, method: 'GET' });
     }
 
+    clearCache() {
+        this.clearGetCaches();
+    }
+
     /**
      * POST request
      */
@@ -297,7 +302,7 @@ export const api = {
         login: (email: string, password: string, expectedRole?: 'admin' | 'doctor' | 'receptionist') =>
             apiClient.post('/auth/login', { email, password, expectedRole }),
         logout: () => apiClient.post('/auth/logout'),
-        me: () => apiClient.get('/auth/me', { cacheTtlMs: 5000 }),
+        me: () => apiClient.get('/auth/me', { cacheTtlMs: 15000 }),
     },
 
     // Patients
@@ -308,7 +313,7 @@ export const api = {
             if (params?.search) query.append('search', params.search);
             if (params?.page) query.append('page', params.page.toString());
             if (params?.limit) query.append('limit', params.limit.toString());
-            return apiClient.get(`/patients?${query.toString()}`, { cacheTtlMs: 2000 });
+            return apiClient.get(`/patients?${query.toString()}`, { cacheTtlMs: 15000 });
         },
         getById: (id: string) => apiClient.get(`/patients/${id}`),
         create: (data: any) => apiClient.post('/patients', data),
@@ -325,7 +330,7 @@ export const api = {
             if (params?.view) query.append('view', params.view);
             if (params?.page) query.append('page', params.page.toString());
             if (params?.limit) query.append('limit', params.limit.toString());
-            return apiClient.get(`/appointments?${query.toString()}`, { cacheTtlMs: 1000 });
+            return apiClient.get(`/appointments?${query.toString()}`, { cacheTtlMs: 10000 });
         },
         getById: (id: string) => apiClient.get(`/appointments/${id}`),
         create: (data: any) => apiClient.post('/appointments', data),
@@ -349,7 +354,7 @@ export const api = {
             if (params?.endDate) query.append('endDate', params.endDate);
             if (params?.page) query.append('page', params.page.toString());
             if (params?.limit) query.append('limit', params.limit.toString());
-            return apiClient.get(`/billing?${query.toString()}`, { cacheTtlMs: 2000 });
+            return apiClient.get(`/billing?${query.toString()}`, { cacheTtlMs: 15000 });
         },
         getById: (id: string) => apiClient.get(`/billing/${id}`),
         create: (data: any) => apiClient.post('/billing', data),
@@ -371,7 +376,7 @@ export const api = {
             if (params?.appointmentId) query.append('appointmentId', params.appointmentId);
             if (params?.startDate) query.append('startDate', params.startDate);
             if (params?.endDate) query.append('endDate', params.endDate);
-            return apiClient.get(`/prescriptions?${query.toString()}`, { cacheTtlMs: 2000 });
+            return apiClient.get(`/prescriptions?${query.toString()}`, { cacheTtlMs: 15000 });
         },
         getById: (id: string) => apiClient.get(`/prescriptions/${id}`),
         create: (data: any) => apiClient.post('/prescriptions', data),
@@ -412,7 +417,7 @@ export const api = {
             if (params?.severity) query.append("severity", params.severity);
             if (params?.search) query.append("search", params.search);
             const queryString = query.toString();
-            return apiClient.get(`/admissions${queryString ? `?${queryString}` : ""}`, { cacheTtlMs: 2000 });
+            return apiClient.get(`/admissions${queryString ? `?${queryString}` : ""}`, { cacheTtlMs: 10000 });
         },
         getById: (id: string) => apiClient.get(`/admissions/${id}`),
         create: (data: any) => apiClient.post("/admissions", data),
@@ -427,7 +432,7 @@ export const api = {
             if (params?.role) query.append('role', params.role);
             if (params?.status) query.append('status', params.status);
             const queryString = query.toString();
-            return apiClient.get(`/users${queryString ? `?${queryString}` : ''}`, { cacheTtlMs: 3000 });
+            return apiClient.get(`/users${queryString ? `?${queryString}` : ''}`, { cacheTtlMs: 20000 });
         },
         update: (id: string, data: any) => apiClient.patch(`/users/${id}`, data),
     },
@@ -445,7 +450,7 @@ export const api = {
 
     // Dashboard
     dashboard: {
-        getStats: <T>() => apiClient.get<T>('/dashboard/stats', { cacheTtlMs: 3000 }),
+        getStats: <T>() => apiClient.get<T>('/dashboard/stats', { cacheTtlMs: 10000 }),
     },
 
     // Doctors

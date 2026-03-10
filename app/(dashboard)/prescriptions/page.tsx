@@ -1,8 +1,16 @@
 "use client"
 
 import { useAuth } from "@/contexts/AuthContext"
-import { PrescriptionManagement } from "@/components/doctor/prescription-management"
+import dynamic from "next/dynamic"
+import { PageSkeleton } from "@/components/shared/loading-skeleton"
 import { Skeleton } from "@/components/ui/skeleton"
+
+const PrescriptionManagement = dynamic(
+  () => import("@/components/doctor/prescription-management").then((mod) => mod.PrescriptionManagement),
+  {
+    loading: () => <PageSkeleton />,
+  },
+)
 
 export default function PrescriptionsPage() {
   const { user, isLoading } = useAuth()

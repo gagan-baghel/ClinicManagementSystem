@@ -1,13 +1,24 @@
 "use client"
 
+import dynamic from "next/dynamic"
 import { useEffect, useState } from "react"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { CreateUserDialog } from "@/components/users/create-user-dialog"
-import { UserList } from "@/components/users/user-list"
 import { Users, UserPlus } from "lucide-react"
+import { PageSkeleton } from "@/components/shared/loading-skeleton"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useAuth } from "@/contexts/AuthContext"
+
+const CreateUserDialog = dynamic(
+    () => import("@/components/users/create-user-dialog").then((mod) => mod.CreateUserDialog),
+)
+
+const UserList = dynamic(
+    () => import("@/components/users/user-list").then((mod) => mod.UserList),
+    {
+        loading: () => <PageSkeleton />,
+    },
+)
 
 interface User {
     id: string

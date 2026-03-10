@@ -4,6 +4,7 @@ import React, { createContext, useContext, useEffect, useState } from "react";
 import { User } from "@/types";
 import { useRouter, usePathname } from "next/navigation";
 import { ROLE_ROUTES } from "@/config/roles";
+import { api, apiClient } from "@/lib/api-client";
 
 interface AuthContextType {
     user: User | null;
@@ -37,21 +38,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         // Check for active session on load
         const checkSession = async () => {
             const attempt = async () => {
-                const controller = new AbortController();
-                const timeout = setTimeout(() => controller.abort(), 8000);
                 try {
-                    const res = await fetch("/api/auth/me", { credentials: "include", signal: controller.signal });
-                    if (!res.ok) {
-                        return { data: null, shouldRetry: false };
+                    const res = await api.auth.me();
+                    if (res.error || !res.data) {
+                        return { data: null, shouldRetry: res.status === 0 || res.status >= 500 };
                     }
-                    return { data: await res.json(), shouldRetry: false };
+                    return { data: res.data as User, shouldRetry: false };
                 } catch (error) {
-                    if (cancelled || (error as Error)?.name === "AbortError") {
+                    if (cancelled) {
                         return { data: null, shouldRetry: false };
                     }
                     return { data: null, shouldRetry: true };
-                } finally {
-                    clearTimeout(timeout);
                 }
             };
             try {
@@ -103,30 +100,31 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
             if (res.ok) {
                 const data = await res.json();
+                apiClient.clearCache();
                 setUser(data.user);
                 const today = toLocalDateYYYYMMDD(new Date());
                 router.prefetch("/dashboard");
-                void fetch("/api/dashboard/stats", { credentials: "include" }).catch(() => null);
-                const doctorsWarmup = fetch("/api/auth/doctors", { credentials: "include" })
-                    .then(async (response) => {
-                        if (!response.ok) return [];
-                        const payload = await response.json();
-                        return Array.isArray(payload) ? payload : [];
+                void api.dashboard.getStats().catch(() => null);
+                const doctorsWarmup = api.doctors.getAll()
+                    .then((response) => {
+                        if (response.error || !response.data || !Array.isArray(response.data)) return [];
+                        return response.data;
                     })
                     .catch(() => []);
 
                 if (data.user?.role === "doctor") {
                     router.prefetch("/queue");
-                    void fetch(`/api/appointments?date=${today}&view=queue&limit=80`, { credentials: "include" }).catch(() => null);
+                    void api.appointments.getAll({ date: today, view: "queue", limit: 80 }).catch(() => null);
                 } else {
                     router.prefetch("/appointments");
                     void doctorsWarmup.then((doctors) => {
                         const firstDoctorId = doctors[0]?.id;
                         if (!firstDoctorId) return null;
-                        return fetch(
-                            `/api/appointments?date=${today}&doctorId=${firstDoctorId}&limit=80`,
-                            { credentials: "include" }
-                        ).catch(() => null);
+                        return api.appointments.getAll({
+                            date: today,
+                            doctorId: firstDoctorId,
+                            limit: 80,
+                        }).catch(() => null);
                     });
                 }
                 router.push("/dashboard");
@@ -157,10 +155,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         try {
             await fetch("/api/auth/logout", { method: "POST", credentials: "include" });
             // Client side clear
+            apiClient.clearCache();
             setUser(null);
             router.push("/");
         } catch (error) {
             console.error("Logout error", error);
+            apiClient.clearCache();
             setUser(null);
             router.push("/");
         }

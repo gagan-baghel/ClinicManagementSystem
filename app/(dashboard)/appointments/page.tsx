@@ -1,8 +1,16 @@
 "use client"
 
-import { AppointmentManagement } from "@/components/appointments/appointment-management"
+import dynamic from "next/dynamic"
 import { useAuth } from "@/contexts/AuthContext"
+import { PageSkeleton } from "@/components/shared/loading-skeleton"
 import { Skeleton } from "@/components/ui/skeleton"
+
+const AppointmentManagement = dynamic(
+  () => import("@/components/appointments/appointment-management").then((mod) => mod.AppointmentManagement),
+  {
+    loading: () => <PageSkeleton />,
+  },
+)
 
 export default function AppointmentsPage() {
   const { user, isLoading } = useAuth()

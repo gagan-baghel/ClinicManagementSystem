@@ -33,7 +33,7 @@ export async function POST(request: NextRequest) {
                 },
             });
             const maxAllowed = ROLE_LIMITS[role];
-            if (roleCount >= maxAllowed) {
+            if (typeof maxAllowed === "number" && roleCount >= maxAllowed) {
                 return NextResponse.json(
                     { error: `Maximum ${maxAllowed} active ${role}${maxAllowed > 1 ? "s" : ""} allowed for this clinic` },
                     { status: 400 }

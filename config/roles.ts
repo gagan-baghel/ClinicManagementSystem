@@ -31,9 +31,9 @@ export const ROLE_ROUTES: Record<UserRole, string[]> = {
     doctor: ["/dashboard", "/queue", "/prescriptions", "/patients", "/reports", "/appointments", "/admissions"],
 };
 
-export const ROLE_LIMITS: Record<Exclude<UserRole, "admin">, number> = {
-    doctor: 3,
-    receptionist: 1,
+export const ROLE_LIMITS: Record<Exclude<UserRole, "admin">, number | null> = {
+    doctor: null,
+    receptionist: null,
 };
 
 export const MENU_ITEMS = {

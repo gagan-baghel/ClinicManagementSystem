@@ -134,7 +134,7 @@ export async function PATCH(
                     id: { not: id },
                 },
             });
-            if (activeRoleCount >= maxAllowed) {
+            if (typeof maxAllowed === "number" && activeRoleCount >= maxAllowed) {
                 return NextResponse.json(
                     { error: `Maximum ${maxAllowed} active ${nextRole}${maxAllowed > 1 ? "s" : ""} allowed for this clinic` },
                     { status: 400 }
