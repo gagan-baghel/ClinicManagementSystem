@@ -48,6 +48,18 @@ type InsightResponse = {
   questionsForDoctor: string[];
   missingData: string[];
   draftAssessment: ClinicalInsightDraft;
+  evidenceAnchors?: Array<{
+    id: string;
+    source: "patient" | "appointment" | "encounter" | "admission" | "prescription" | "derived";
+    fact: string;
+  }>;
+  qualitySignals?: {
+    groundedness: "high" | "medium" | "low";
+    confidenceDrivers: string[];
+    unresolvedRisks: string[];
+  };
+  generationMode?: "direct" | "repair" | "fallback";
+  qualityScore?: number;
   generatedAt: string;
   model: string;
 };
@@ -184,6 +196,9 @@ export function ClinicalInsightsCard({
                 <div className="flex items-center gap-2">
                   <p className="text-sm font-medium">Doctor brief</p>
                   <Badge variant={toneForTriage(data.triageLevel)}>{data.triageLevel}</Badge>
+                  {data.qualitySignals?.groundedness ? (
+                    <Badge variant="outline">Groundedness: {data.qualitySignals.groundedness}</Badge>
+                  ) : null}
                 </div>
                 <p className="mt-3 text-sm font-semibold">{data.workingDiagnosis}</p>
                 <p className="mt-2 text-sm text-muted-foreground">{data.clinicalSummary}</p>
@@ -203,10 +218,56 @@ export function ClinicalInsightsCard({
                   )}
                 </div>
                 <p className="mt-3 text-xs text-muted-foreground">
-                  {data.advisoryNotice} Generated {new Date(data.generatedAt).toLocaleString()} using {data.model}.
+                  {data.advisoryNotice} Generated {new Date(data.generatedAt).toLocaleString()} using {data.model}
+                  {typeof data.qualityScore === "number" ? ` • Quality ${Math.round(data.qualityScore)}/100` : ""}
+                  {data.generationMode ? ` • Mode: ${data.generationMode}` : ""}.
                 </p>
               </div>
             </div>
+
+            {mode === "compact" ? null : (
+              <div className="grid gap-4 lg:grid-cols-2">
+                <div className="rounded-lg border bg-background p-4">
+                  <p className="mb-2 text-sm font-semibold">Evidence anchors</p>
+                  <div className="space-y-2">
+                    {data.evidenceAnchors && data.evidenceAnchors.length > 0 ? data.evidenceAnchors.map((entry, index) => (
+                      <div key={`${entry.id}-${index}`} className="rounded-lg border border-border/70 bg-background p-3">
+                        <p className="text-xs font-medium text-muted-foreground">{entry.id} · {entry.source}</p>
+                        <p className="text-sm text-muted-foreground">{entry.fact}</p>
+                      </div>
+                    )) : (
+                      <p className="text-sm text-muted-foreground">No explicit evidence anchors were returned.</p>
+                    )}
+                  </div>
+                </div>
+
+                <div className="rounded-lg border bg-background p-4">
+                  <p className="mb-2 text-sm font-semibold">Reliability signals</p>
+                  <div className="space-y-3">
+                    <div>
+                      <p className="text-xs uppercase tracking-wide text-muted-foreground">Confidence drivers</p>
+                      <div className="mt-1 space-y-1">
+                        {data.qualitySignals?.confidenceDrivers?.length ? data.qualitySignals.confidenceDrivers.map((item, index) => (
+                          <p key={`${item}-${index}`} className="text-sm text-muted-foreground">• {item}</p>
+                        )) : (
+                          <p className="text-sm text-muted-foreground">No confidence drivers listed.</p>
+                        )}
+                      </div>
+                    </div>
+                    <div>
+                      <p className="text-xs uppercase tracking-wide text-muted-foreground">Unresolved risks</p>
+                      <div className="mt-1 space-y-1">
+                        {data.qualitySignals?.unresolvedRisks?.length ? data.qualitySignals.unresolvedRisks.map((item, index) => (
+                          <p key={`${item}-${index}`} className="text-sm text-muted-foreground">• {item}</p>
+                        )) : (
+                          <p className="text-sm text-muted-foreground">No unresolved risks listed.</p>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
 
             <div className="grid gap-4 lg:grid-cols-2">
               <div className="rounded-lg border bg-background p-4">
