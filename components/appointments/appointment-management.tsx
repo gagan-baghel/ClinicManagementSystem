@@ -149,6 +149,20 @@ function getPrescriptionActionLabel(hasPrescription: boolean) {
   return hasPrescription ? "Edit Prescription" : "Open Prescription"
 }
 
+function canCancelAppointment(role: AppointmentManagementProps["user"]["role"], status: AppointmentStatus) {
+  if (status === "Cancelled" || status === "NoShow" || status === "Completed") return false
+
+  if (role === "admin") {
+    return status === "Scheduled" || status === "Arrived" || status === "InQueue" || status === "OnHold" || status === "InProgress"
+  }
+
+  if (role === "receptionist") {
+    return status === "Scheduled" || status === "Arrived" || status === "InQueue" || status === "OnHold"
+  }
+
+  return false
+}
+
 export function AppointmentManagement({ user }: AppointmentManagementProps) {
   const { toast } = useToast()
   const router = useRouter()
@@ -168,6 +182,7 @@ export function AppointmentManagement({ user }: AppointmentManagementProps) {
 
   const [selectedPatient, setSelectedPatient] = useState("")
   const [selectedDoctor, setSelectedDoctor] = useState("")
+  const [selectedDoctorFilter, setSelectedDoctorFilter] = useState("")
   const [appointmentDate, setAppointmentDate] = useState("")
   const [appointmentTime, setAppointmentTime] = useState("")
   const [reason, setReason] = useState("")
@@ -184,6 +199,10 @@ export function AppointmentManagement({ user }: AppointmentManagementProps) {
     () => doctors.find((doctor) => doctor.id === selectedDoctor) || null,
     [doctors, selectedDoctor],
   )
+  const selectedDoctorFilterOption = useMemo(
+    () => doctors.find((doctor) => doctor.id === selectedDoctorFilter) || null,
+    [doctors, selectedDoctorFilter],
+  )
   const didAutoAlignDateRef = useRef(false)
 
   const fetchDoctors = useCallback(async () => {
@@ -191,6 +210,10 @@ export function AppointmentManagement({ user }: AppointmentManagementProps) {
     if (!response.data || response.error) return
     const doctorList = Array.isArray(response.data) ? response.data : []
     setDoctors(doctorList)
+    if (doctorList.length > 0) {
+      setSelectedDoctor((current) => current || doctorList[0].id)
+      setSelectedDoctorFilter((current) => current || doctorList[0].id)
+    }
   }, [])
 
   const fetchPatients = useCallback(async () => {
@@ -209,9 +232,16 @@ export function AppointmentManagement({ user }: AppointmentManagementProps) {
 
   const fetchAppointments = useCallback(async () => {
     setIsLoading(true)
+
+    if (user.role !== "doctor" && !selectedDoctorFilter) {
+      setAppointments([])
+      setIsLoading(false)
+      return
+    }
+
     const response = await api.appointments.getAll({
       date: selectedDate,
-      doctorId: user.role === "doctor" ? user.id : undefined,
+      doctorId: user.role === "doctor" ? user.id : selectedDoctorFilter,
       limit: 120,
     })
 
@@ -248,7 +278,34 @@ export function AppointmentManagement({ user }: AppointmentManagementProps) {
       })),
     )
     setIsLoading(false)
-  }, [doctors, selectedDate, toast, user.id, user.role])
+  }, [doctors, selectedDate, selectedDoctorFilter, toast, user.id, user.role])
+
+  const applyAppointmentUpdate = useCallback((nextAppointment: any) => {
+    if (!nextAppointment?.id) return
+
+    setAppointments((current) =>
+      current.map((appointment) => {
+        if (appointment.id !== nextAppointment.id) return appointment
+
+        return {
+          ...appointment,
+          patientName: nextAppointment.patient?.name || appointment.patientName,
+          patientContact: nextAppointment.patient?.phone || appointment.patientContact,
+          date: nextAppointment.date ? toLocalDateYYYYMMDD(new Date(nextAppointment.date)) : appointment.date,
+          time: nextAppointment.time || appointment.time,
+          reason: nextAppointment.reason || appointment.reason,
+          status: (nextAppointment.status as AppointmentStatus) || appointment.status,
+          hasPrescription: nextAppointment.encounter?.prescription?.id
+            ? true
+            : appointment.hasPrescription,
+          arrivedAt: nextAppointment.arrivedAt || appointment.arrivedAt,
+          checkInTime: nextAppointment.checkInTime || appointment.checkInTime,
+          startedAt: nextAppointment.startedAt || appointment.startedAt,
+          completedAt: nextAppointment.completedAt || appointment.completedAt,
+        }
+      }),
+    )
+  }, [])
 
   useEffect(() => {
     if (user.role === "doctor") return
@@ -262,10 +319,16 @@ export function AppointmentManagement({ user }: AppointmentManagementProps) {
 
   useEffect(() => {
     if (didAutoAlignDateRef.current) return
+    if (isLoading) return
+    if (user.role !== "doctor" && !selectedDoctorFilter) return
+    if (appointments.length > 0) {
+      didAutoAlignDateRef.current = true
+      return
+    }
 
     const alignDateWithAvailableAppointments = async () => {
       const response = await api.appointments.getAll({
-        doctorId: user.role === "doctor" ? user.id : undefined,
+        doctorId: user.role === "doctor" ? user.id : selectedDoctorFilter,
         limit: 200,
       })
       if (response.error || !response.data || !Array.isArray(response.data)) return
@@ -289,7 +352,7 @@ export function AppointmentManagement({ user }: AppointmentManagementProps) {
     }
 
     void alignDateWithAvailableAppointments()
-  }, [selectedDate, user.id, user.role])
+  }, [appointments.length, isLoading, selectedDate, selectedDoctorFilter, user.id, user.role])
 
   const resetCreateForm = () => {
     const slot = getNextClinicSlot()
@@ -475,9 +538,10 @@ export function AppointmentManagement({ user }: AppointmentManagementProps) {
       title: "Appointment cancelled",
       description: "Cancellation reason has been recorded.",
     })
+    applyAppointmentUpdate(response.data)
     setCancelTarget(null)
     setCancelReason("")
-    fetchAppointments()
+    void fetchAppointments()
   }
 
   const handleMarkNoShow = async (appointmentId: string, expectedCurrentStatus: AppointmentStatus) => {
@@ -494,7 +558,8 @@ export function AppointmentManagement({ user }: AppointmentManagementProps) {
       title: "Marked as no-show",
       description: "This visit is closed as no-show.",
     })
-    fetchAppointments()
+    applyAppointmentUpdate(response.data)
+    void fetchAppointments()
   }
 
   const handleMarkDiagnosisComplete = async (appointmentId: string) => {
@@ -518,7 +583,8 @@ export function AppointmentManagement({ user }: AppointmentManagementProps) {
       title: "Diagnosis marked complete",
       description: "Reception can now send the next patient.",
     })
-    fetchAppointments()
+    applyAppointmentUpdate(response.data)
+    void fetchAppointments()
   }
 
   const handleDoctorStatusMove = async (
@@ -541,7 +607,8 @@ export function AppointmentManagement({ user }: AppointmentManagementProps) {
       title: successTitle,
       description: successDescription,
     })
-    fetchAppointments()
+    applyAppointmentUpdate(response.data)
+    void fetchAppointments()
   }
 
   const handleCompleteWithoutPrescription = async () => {
@@ -565,7 +632,8 @@ export function AppointmentManagement({ user }: AppointmentManagementProps) {
       title: "Diagnosis marked complete",
       description: "Completed without prescription. Reception can send next patient.",
     })
-    fetchAppointments()
+    applyAppointmentUpdate(response.data)
+    void fetchAppointments()
   }
 
   const openPrescription = (appointment: AppointmentRow) => {
@@ -802,6 +870,26 @@ export function AppointmentManagement({ user }: AppointmentManagementProps) {
         )}
       </div>
 
+      {user.role !== "doctor" && doctors.length > 0 && (
+        <div className="space-y-1">
+          <Label className="text-xs">Doctor Appointments</Label>
+          <div className="inline-flex max-w-full items-center gap-1 overflow-x-auto rounded-2xl bg-muted p-1">
+            {doctors.map((doctor) => (
+              <Button
+                key={doctor.id}
+                type="button"
+                size="sm"
+                variant={selectedDoctorFilter === doctor.id ? "default" : "ghost"}
+                onClick={() => setSelectedDoctorFilter(doctor.id)}
+                className={`rounded-xl whitespace-nowrap ${selectedDoctorFilter === doctor.id ? "shadow-sm" : "opacity-80 hover:opacity-100"}`}
+              >
+                {doctor.name}
+              </Button>
+            ))}
+          </div>
+        </div>
+      )}
+
       <div className="grid gap-4 grid-cols-2 lg:grid-cols-4">
         <Card>
           <CardHeader className="pb-2"><CardTitle className="text-sm font-medium">Today's Total</CardTitle></CardHeader>
@@ -826,7 +914,11 @@ export function AppointmentManagement({ user }: AppointmentManagementProps) {
           <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
             <div>
               <CardTitle>Appointments</CardTitle>
-              <CardDescription>Manage daily appointments and queue handoff</CardDescription>
+              <CardDescription>
+                {user.role !== "doctor" && selectedDoctorFilterOption
+                  ? `Manage ${selectedDoctorFilterOption.name}'s appointments and queue handoff`
+                  : "Manage daily appointments and queue handoff"}
+              </CardDescription>
             </div>
             <div className="flex items-center gap-2 w-full sm:w-auto">
               <Calendar className="h-4 w-4" />
@@ -966,7 +1058,7 @@ export function AppointmentManagement({ user }: AppointmentManagementProps) {
                                     Mark No-show
                                   </Button>
                                 )}
-                                {appointment.status !== "Cancelled" && appointment.status !== "NoShow" && (
+                                {canCancelAppointment(user.role, appointment.status) && (
                                   <Button
                                     size="sm"
                                     variant="outline"
@@ -989,7 +1081,11 @@ export function AppointmentManagement({ user }: AppointmentManagementProps) {
                 </TableBody>
               </Table>
               {appointments.length === 0 && (
-                <div className="text-center py-8 text-muted-foreground">No appointments found for selected date.</div>
+                <div className="text-center py-8 text-muted-foreground">
+                  {user.role !== "doctor" && selectedDoctorFilterOption
+                    ? `No appointments found for ${selectedDoctorFilterOption.name} on the selected date.`
+                    : "No appointments found for selected date."}
+                </div>
               )}
             </div>
           )}

@@ -162,7 +162,7 @@ export function PatientDetailsView({ patientId }: PatientDetailsViewProps) {
         <ClinicalInsightsCard
           patientId={patientId}
           title="AI Consultation Insight"
-          description="Auto-generated suggestions from the patient profile, encounter history, prescriptions, and recorded notes."
+          description="Generate suggestions from the patient profile, encounter history, prescriptions, and recorded notes only when needed."
         />
       ) : null}
 

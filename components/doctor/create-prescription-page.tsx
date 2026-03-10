@@ -596,7 +596,7 @@ export function CreatePrescriptionPage({
             patientId={selectedPatient.id}
             appointmentId={selectedPatient.appointmentId}
             title="AI Consultation Prep"
-            description="AI-generated review of symptoms, history, vitals, diagnoses, prescriptions, and available notes before final clinical decisions."
+            description="Generate an AI review of symptoms, history, vitals, diagnoses, prescriptions, and notes only when needed."
             onApplyDraft={applyAiDraft}
           />
         )}

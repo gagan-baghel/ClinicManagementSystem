@@ -83,6 +83,9 @@ export type AuthenticatedUser = {
   clinicId?: string | null;
 };
 
+const AUTH_USER_CACHE_TTL_MS = 10000;
+const authUserCache = new Map<string, { expiresAt: number; user: AuthenticatedUser }>();
+
 type AuthCheckResult =
   | { authorized: true; user: AuthenticatedUser }
   | { authorized: false; response: NextResponse };
@@ -122,6 +125,14 @@ export async function requireAuth(_request: NextRequest): Promise<AuthCheckResul
         { error: "Unauthorized - Please login" },
         { status: 401 }
       ),
+    };
+  }
+
+  const cachedUser = authUserCache.get(session.user.id);
+  if (cachedUser && cachedUser.expiresAt > Date.now()) {
+    return {
+      authorized: true,
+      user: cachedUser.user,
     };
   }
 
@@ -167,15 +178,22 @@ export async function requireAuth(_request: NextRequest): Promise<AuthCheckResul
     };
   }
 
+  const authenticatedUser: AuthenticatedUser = {
+    id: dbUser.id,
+    name: dbUser.name,
+    email: dbUser.email,
+    role: dbUser.role,
+    clinicId: dbUser.clinicId,
+  };
+
+  authUserCache.set(session.user.id, {
+    expiresAt: Date.now() + AUTH_USER_CACHE_TTL_MS,
+    user: authenticatedUser,
+  });
+
   return {
     authorized: true,
-    user: {
-      id: dbUser.id,
-      name: dbUser.name,
-      email: dbUser.email,
-      role: dbUser.role,
-      clinicId: dbUser.clinicId,
-    },
+    user: authenticatedUser,
   };
 }
 

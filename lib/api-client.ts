@@ -11,6 +11,8 @@ interface RequestOptions {
     retries?: number;
     retryDelay?: number;
     timeoutMs?: number;
+    cacheTtlMs?: number;
+    bypassCache?: boolean;
 }
 
 export interface ApiResponse<T> {
@@ -21,11 +23,47 @@ export interface ApiResponse<T> {
 
 class ApiClient {
     private baseUrl: string;
-    private defaultRetries: number = 2;
-    private defaultRetryDelay: number = 1000;
+    private defaultReadRetries: number = 1;
+    private defaultWriteRetries: number = 0;
+    private defaultRetryDelay: number = 150;
+    private defaultGetCacheTtlMs: number = 1500;
+    private getCache = new Map<string, { expiresAt: number; response: ApiResponse<unknown> }>();
+    private inFlightGets = new Map<string, Promise<ApiResponse<unknown>>>();
 
     constructor(baseUrl: string = '') {
         this.baseUrl = baseUrl;
+    }
+
+    private cloneValue<T>(value: T): T {
+        if (typeof structuredClone === 'function') {
+            return structuredClone(value);
+        }
+
+        return value === undefined ? value : JSON.parse(JSON.stringify(value));
+    }
+
+    private cloneResponse<T>(response: ApiResponse<T>): ApiResponse<T> {
+        return {
+            status: response.status,
+            error: response.error,
+            data: response.data === undefined ? undefined : this.cloneValue(response.data),
+        };
+    }
+
+    private buildGetCacheKey(url: string, headers: Record<string, string>) {
+        return `${url}::${JSON.stringify(headers)}`;
+    }
+
+    private pruneExpiredCacheEntries(now = Date.now()) {
+        for (const [key, value] of this.getCache.entries()) {
+            if (value.expiresAt <= now) {
+                this.getCache.delete(key);
+            }
+        }
+    }
+
+    private clearGetCaches() {
+        this.getCache.clear();
     }
 
     private emitBackendStatus(online: boolean, message?: string) {
@@ -52,10 +90,13 @@ class ApiClient {
             method = 'GET',
             body,
             headers = {},
-            retries = this.defaultRetries,
-            retryDelay = this.defaultRetryDelay,
             timeoutMs = 15000,
+            cacheTtlMs = method === 'GET' ? this.defaultGetCacheTtlMs : 0,
+            bypassCache = false,
         } = options;
+        const retries =
+            options.retries ?? (method === 'GET' ? this.defaultReadRetries : this.defaultWriteRetries);
+        const retryDelay = options.retryDelay ?? this.defaultRetryDelay;
 
         const url = `${this.baseUrl}${endpoint}`;
         const baseConfig: RequestInit = {
@@ -71,95 +112,136 @@ class ApiClient {
             baseConfig.body = JSON.stringify(body);
         }
 
-        let lastError: Error | null = null;
+        const shouldUseGetCache = method === 'GET' && !bypassCache && cacheTtlMs > 0;
+        const cacheKey = shouldUseGetCache ? this.buildGetCacheKey(url, baseConfig.headers as Record<string, string>) : null;
 
-        // Retry logic
-        for (let attempt = 0; attempt <= retries; attempt++) {
-            const controller = new AbortController();
-            const timeout = setTimeout(() => controller.abort(), timeoutMs);
-            const config: RequestInit = { ...baseConfig, signal: controller.signal };
-            try {
-                const response = await fetch(url, config);
-                const requestId = response.headers.get("x-request-id") || undefined;
+        if (cacheKey) {
+            this.pruneExpiredCacheEntries();
 
-                // Parse response
-                let data: any;
-                const contentType = response.headers.get('content-type');
+            const cached = this.getCache.get(cacheKey);
+            if (cached && cached.expiresAt > Date.now()) {
+                return this.cloneResponse(cached.response as ApiResponse<T>);
+            }
 
-                if (contentType?.includes('application/json')) {
-                    try {
-                        data = await response.json();
-                    } catch {
-                        data = {};
-                    }
-                } else {
-                    const text = await response.text();
-                    data = text ? { message: text } : {};
-                }
-
-                // Handle HTTP errors
-                if (!response.ok) {
-                    // Don't retry on client errors (4xx)
-                    if (response.status >= 400 && response.status < 500) {
-                        if (response.status !== 401 && response.status !== 403) {
-                            this.emitBackendStatus(true);
-                        }
-                        const details =
-                            data?.details && Array.isArray(data.details)
-                                ? data.details.map((d: any) => `${d.field}: ${d.message}`).join(", ")
-                                : "";
-                        return {
-                            error: [data.error || data.message || 'Request failed', details, requestId ? `requestId=${requestId}` : ""].filter(Boolean).join(" - "),
-                            status: response.status,
-                        };
-                    }
-
-                    // Don't retry service unavailable errors
-                    if (response.status === 503) {
-                        this.emitBackendStatus(false, data.error || data.message || 'Service unavailable');
-                        clearTimeout(timeout);
-                        return {
-                            error: [data.error || data.message || 'Service unavailable', requestId ? `requestId=${requestId}` : ""].filter(Boolean).join(" - "),
-                            status: response.status,
-                        };
-                    }
-
-                    // Retry on server errors (5xx)
-                    throw new Error(data.error || data.message || 'Server error');
-                }
-
-                clearTimeout(timeout);
-                this.emitBackendStatus(true);
-                return {
-                    data,
-                    status: response.status,
-                };
-            } catch (error) {
-                clearTimeout(timeout);
-                lastError = error as Error;
-                if ((error as any)?.name === 'AbortError') {
-                    this.emitBackendStatus(false, `Request timed out after ${timeoutMs}ms`);
-                    return {
-                        error: `Request timed out after ${timeoutMs}ms`,
-                        status: 0,
-                    };
-                }
-
-                // Don't retry on last attempt
-                if (attempt < retries) {
-                    // Exponential backoff
-                    await this.sleep(retryDelay * Math.pow(2, attempt));
-                    continue;
-                }
+            const inFlight = this.inFlightGets.get(cacheKey);
+            if (inFlight) {
+                return this.cloneResponse(await inFlight as ApiResponse<T>);
             }
         }
 
-        // All retries failed
-        this.emitBackendStatus(false, lastError?.message || 'Network error');
-        return {
-            error: lastError?.message || 'Network error',
-            status: 0,
+        let lastError: Error | null = null;
+
+        const executeRequest = async (): Promise<ApiResponse<T>> => {
+            // Retry logic
+            for (let attempt = 0; attempt <= retries; attempt++) {
+                const controller = new AbortController();
+                const timeout = setTimeout(() => controller.abort(), timeoutMs);
+                const config: RequestInit = { ...baseConfig, signal: controller.signal };
+                try {
+                    const response = await fetch(url, config);
+                    const requestId = response.headers.get("x-request-id") || undefined;
+
+                    // Parse response
+                    let data: any;
+                    const contentType = response.headers.get('content-type');
+
+                    if (contentType?.includes('application/json')) {
+                        try {
+                            data = await response.json();
+                        } catch {
+                            data = {};
+                        }
+                    } else {
+                        const text = await response.text();
+                        data = text ? { message: text } : {};
+                    }
+
+                    // Handle HTTP errors
+                    if (!response.ok) {
+                        // Don't retry on client errors (4xx)
+                        if (response.status >= 400 && response.status < 500) {
+                            if (response.status !== 401 && response.status !== 403) {
+                                this.emitBackendStatus(true);
+                            }
+                            const details =
+                                data?.details && Array.isArray(data.details)
+                                    ? data.details.map((d: any) => `${d.field}: ${d.message}`).join(", ")
+                                    : "";
+                            return {
+                                error: [data.error || data.message || 'Request failed', details, requestId ? `requestId=${requestId}` : ""].filter(Boolean).join(" - "),
+                                status: response.status,
+                            };
+                        }
+
+                        // Don't retry service unavailable errors
+                        if (response.status === 503) {
+                            this.emitBackendStatus(false, data.error || data.message || 'Service unavailable');
+                            clearTimeout(timeout);
+                            return {
+                                error: [data.error || data.message || 'Service unavailable', requestId ? `requestId=${requestId}` : ""].filter(Boolean).join(" - "),
+                                status: response.status,
+                            };
+                        }
+
+                        // Retry on server errors (5xx)
+                        throw new Error(data.error || data.message || 'Server error');
+                    }
+
+                    clearTimeout(timeout);
+                    this.emitBackendStatus(true);
+                    return {
+                        data,
+                        status: response.status,
+                    };
+                } catch (error) {
+                    clearTimeout(timeout);
+                    lastError = error as Error;
+                    if ((error as any)?.name === 'AbortError') {
+                        this.emitBackendStatus(false, `Request timed out after ${timeoutMs}ms`);
+                        return {
+                            error: `Request timed out after ${timeoutMs}ms`,
+                            status: 0,
+                        };
+                    }
+
+                    if (attempt < retries) {
+                        await this.sleep(retryDelay * Math.pow(2, attempt));
+                        continue;
+                    }
+                }
+            }
+
+            this.emitBackendStatus(false, lastError?.message || 'Network error');
+            return {
+                error: lastError?.message || 'Network error',
+                status: 0,
+            };
         };
+
+        if (cacheKey) {
+            const requestPromise = executeRequest()
+                .then((response) => {
+                    if (!response.error) {
+                        this.getCache.set(cacheKey, {
+                            expiresAt: Date.now() + cacheTtlMs,
+                            response: this.cloneResponse(response),
+                        });
+                    }
+                    return response;
+                })
+                .finally(() => {
+                    this.inFlightGets.delete(cacheKey);
+                });
+
+            this.inFlightGets.set(cacheKey, requestPromise as Promise<ApiResponse<unknown>>);
+            return this.cloneResponse(await requestPromise);
+        }
+
+        const response = await executeRequest();
+        if (method !== 'GET' && !response.error) {
+            this.clearGetCaches();
+        }
+        return response;
     }
 
     /**
@@ -215,7 +297,7 @@ export const api = {
         login: (email: string, password: string, expectedRole?: 'admin' | 'doctor' | 'receptionist') =>
             apiClient.post('/auth/login', { email, password, expectedRole }),
         logout: () => apiClient.post('/auth/logout'),
-        me: () => apiClient.get('/auth/me'),
+        me: () => apiClient.get('/auth/me', { cacheTtlMs: 5000 }),
     },
 
     // Patients
@@ -226,7 +308,7 @@ export const api = {
             if (params?.search) query.append('search', params.search);
             if (params?.page) query.append('page', params.page.toString());
             if (params?.limit) query.append('limit', params.limit.toString());
-            return apiClient.get(`/patients?${query.toString()}`);
+            return apiClient.get(`/patients?${query.toString()}`, { cacheTtlMs: 2000 });
         },
         getById: (id: string) => apiClient.get(`/patients/${id}`),
         create: (data: any) => apiClient.post('/patients', data),
@@ -243,7 +325,7 @@ export const api = {
             if (params?.view) query.append('view', params.view);
             if (params?.page) query.append('page', params.page.toString());
             if (params?.limit) query.append('limit', params.limit.toString());
-            return apiClient.get(`/appointments?${query.toString()}`);
+            return apiClient.get(`/appointments?${query.toString()}`, { cacheTtlMs: 1000 });
         },
         getById: (id: string) => apiClient.get(`/appointments/${id}`),
         create: (data: any) => apiClient.post('/appointments', data),
@@ -267,7 +349,7 @@ export const api = {
             if (params?.endDate) query.append('endDate', params.endDate);
             if (params?.page) query.append('page', params.page.toString());
             if (params?.limit) query.append('limit', params.limit.toString());
-            return apiClient.get(`/billing?${query.toString()}`);
+            return apiClient.get(`/billing?${query.toString()}`, { cacheTtlMs: 2000 });
         },
         getById: (id: string) => apiClient.get(`/billing/${id}`),
         create: (data: any) => apiClient.post('/billing', data),
@@ -289,7 +371,7 @@ export const api = {
             if (params?.appointmentId) query.append('appointmentId', params.appointmentId);
             if (params?.startDate) query.append('startDate', params.startDate);
             if (params?.endDate) query.append('endDate', params.endDate);
-            return apiClient.get(`/prescriptions?${query.toString()}`);
+            return apiClient.get(`/prescriptions?${query.toString()}`, { cacheTtlMs: 2000 });
         },
         getById: (id: string) => apiClient.get(`/prescriptions/${id}`),
         create: (data: any) => apiClient.post('/prescriptions', data),
@@ -309,7 +391,7 @@ export const api = {
             const query = new URLSearchParams();
             if (params?.active) query.append('active', params.active);
             const queryString = query.toString();
-            return apiClient.get(`/services${queryString ? `?${queryString}` : ''}`);
+            return apiClient.get(`/services${queryString ? `?${queryString}` : ''}`, { cacheTtlMs: 30000 });
         },
         create: (data: any) => apiClient.post('/services', data),
         update: (id: string, data: any) => apiClient.patch(`/services/${id}`, data),
@@ -330,7 +412,7 @@ export const api = {
             if (params?.severity) query.append("severity", params.severity);
             if (params?.search) query.append("search", params.search);
             const queryString = query.toString();
-            return apiClient.get(`/admissions${queryString ? `?${queryString}` : ""}`);
+            return apiClient.get(`/admissions${queryString ? `?${queryString}` : ""}`, { cacheTtlMs: 2000 });
         },
         getById: (id: string) => apiClient.get(`/admissions/${id}`),
         create: (data: any) => apiClient.post("/admissions", data),
@@ -345,7 +427,7 @@ export const api = {
             if (params?.role) query.append('role', params.role);
             if (params?.status) query.append('status', params.status);
             const queryString = query.toString();
-            return apiClient.get(`/users${queryString ? `?${queryString}` : ''}`);
+            return apiClient.get(`/users${queryString ? `?${queryString}` : ''}`, { cacheTtlMs: 3000 });
         },
         update: (id: string, data: any) => apiClient.patch(`/users/${id}`, data),
     },
@@ -357,17 +439,17 @@ export const api = {
             admissionId?: string;
             forceRefresh?: boolean;
         }) => apiClient.post("/ai/patient-insights", data, { timeoutMs: 30000 }),
-        getConfig: () => apiClient.get("/admin/ai-config"),
+        getConfig: () => apiClient.get("/admin/ai-config", { cacheTtlMs: 10000 }),
         updateConfig: (data: any) => apiClient.patch("/admin/ai-config", data),
     },
 
     // Dashboard
     dashboard: {
-        getStats: <T>() => apiClient.get<T>('/dashboard/stats'),
+        getStats: <T>() => apiClient.get<T>('/dashboard/stats', { cacheTtlMs: 3000 }),
     },
 
     // Doctors
     doctors: {
-        getAll: () => apiClient.get('/auth/doctors'),
+        getAll: () => apiClient.get('/auth/doctors', { cacheTtlMs: 30000 }),
     },
 };

@@ -3,6 +3,7 @@ import { appointmentService } from "@/services/appointment-service";
 import { requireAnyPermission } from "@/lib/rbac";
 import { publishAppointmentRealtimeEvent } from "@/lib/realtime";
 import { isAppointmentStatus } from "@/lib/workflow";
+import { invalidateSchedulingResponseCaches } from "@/lib/route-response-caches";
 
 type RouteContext = { params: Promise<{ id: string }> };
 
@@ -125,6 +126,7 @@ export async function PATCH(
                 id: authResult.user.id,
                 role: authResult.user.role as "admin" | "doctor" | "receptionist",
             });
+            invalidateSchedulingResponseCaches();
             publishAppointmentRealtimeEvent("updated", updated.id);
             return NextResponse.json(updated);
         }
@@ -132,6 +134,7 @@ export async function PATCH(
         const updated = await appointmentService.update(id, updateData, {
             allowOutsideWorkingHours: Boolean(emergencyOverride),
         });
+        invalidateSchedulingResponseCaches();
         publishAppointmentRealtimeEvent("updated", updated.id);
         return NextResponse.json(updated);
     } catch (error: any) {
@@ -227,15 +230,24 @@ export async function DELETE(
             id: authResult.user.id,
             role: authResult.user.role as "admin" | "doctor" | "receptionist",
         });
+        invalidateSchedulingResponseCaches();
         publishAppointmentRealtimeEvent("updated", cancelled.id);
         return NextResponse.json(cancelled);
     } catch (error: any) {
         console.error("Cancel appointment error:", error);
-        if (typeof error?.message === "string" && error.message.includes("Cancellation reason is required")) {
-            return NextResponse.json(
-                { error: "Cancellation reason is required" },
-                { status: 400 }
-            );
+        if (typeof error?.message === "string") {
+            if (
+                error.message.includes("Cancellation reason is required") ||
+                error.message.includes("cannot move appointment") ||
+                error.message.includes("Invalid status transition") ||
+                error.message.includes("Appointment not found") ||
+                error.message.includes("Doctor can only cancel appointments")
+            ) {
+                return NextResponse.json(
+                    { error: error.message },
+                    { status: 400 }
+                );
+            }
         }
         return NextResponse.json(
             { error: "Failed to cancel appointment" },

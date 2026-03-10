@@ -4,6 +4,12 @@ import { requireAnyPermission } from "@/lib/rbac";
 import { publishAppointmentRealtimeEvent } from "@/lib/realtime";
 import { isAppointmentStatus } from "@/lib/workflow";
 import db from "@/lib/db";
+import {
+    APPOINTMENT_LIST_RESPONSE_CACHE_TTL_MS,
+    appointmentListResponseCache,
+    invalidateSchedulingResponseCaches,
+} from "@/lib/route-response-caches";
+import { withMemoryResponseCache } from "@/lib/server-response-cache";
 
 export async function GET(request: NextRequest) {
     const authResult = await requireAnyPermission(request, ["appointments:read"]);
@@ -20,14 +26,16 @@ export async function GET(request: NextRequest) {
         const page = searchParams.get("page");
         const limit = searchParams.get("limit");
 
+        const isObjectId = (value: string) => /^[a-fA-F0-9]{24}$/.test(value);
+        const scopedDoctorId = authResult.user.role === "doctor" ? authResult.user.id : undefined;
+        const clinicIdScope = authResult.user.clinicId || "clinic_1";
+
         const filter: any = {};
 
-        // Status filter
         if (status) {
             filter.status = status;
         }
 
-        // Date filtering
         if (date) {
             const targetDate = new Date(date);
             if (Number.isNaN(targetDate.getTime())) {
@@ -45,66 +53,50 @@ export async function GET(request: NextRequest) {
             };
         }
 
-        const isObjectId = (value: string) => /^[a-fA-F0-9]{24}$/.test(value);
-        const scopedDoctorId = authResult.user.role === "doctor" ? authResult.user.id : undefined;
-        const clinicIdScope = authResult.user.clinicId || "clinic_1";
-
-        // Scope non-doctor appointment reads to the same clinic's doctors.
         if (authResult.user.role !== "doctor") {
             filter.doctor = { clinicId: clinicIdScope };
         }
 
-        // Doctor filter
         if (authResult.user.role === "doctor" && scopedDoctorId && isObjectId(scopedDoctorId)) {
             filter.doctorId = scopedDoctorId;
         } else if (doctorId && isObjectId(doctorId)) {
-            if (authResult.user.role !== "doctor") {
-                const selectedDoctor = await db.user.findFirst({
-                    where: {
-                        id: doctorId,
-                        role: "doctor",
-                        isActive: true,
-                        clinicId: clinicIdScope,
-                    },
-                    select: { id: true },
-                });
-                if (!selectedDoctor) {
-                    return NextResponse.json(
-                        { error: "Doctor not found in your clinic." },
-                        { status: 404 }
-                    );
-                }
-            }
             filter.doctorId = doctorId;
         }
 
-        // Queue view specific: if user is doctor and request 'queue', show selected day queue.
-        if (authResult.user.role === 'doctor' && view === 'queue') {
-            if (!scopedDoctorId || !isObjectId(scopedDoctorId)) {
-                return NextResponse.json([]);
-            }
-            let queueDate: Date | undefined;
-            if (date) {
-                const parsed = new Date(date);
-                if (Number.isNaN(parsed.getTime())) {
-                    return NextResponse.json(
-                        { error: "Invalid date format. Use ISO 8601 format (YYYY-MM-DD)" },
-                        { status: 400 }
-                    );
-                }
-                queueDate = parsed;
-            }
-            const appointments = await appointmentService.getQueueForDoctor(scopedDoctorId, queueDate);
-            return NextResponse.json(appointments);
-        }
-
-        // Pagination
         const pagination = {
             page: page ? parseInt(page) : 1,
             limit: limit ? parseInt(limit) : 50,
         };
 
-        const appointments = await appointmentService.getAll(filter, pagination);
+        const cacheKey = [
+            authResult.user.role,
+            authResult.user.id,
+            clinicIdScope,
+            status || "",
+            date || "",
+            doctorId || "",
+            view || "",
+            String(pagination.page),
+            String(pagination.limit),
+        ].join(":");
+
+        const appointments = await withMemoryResponseCache(
+            appointmentListResponseCache,
+            cacheKey,
+            APPOINTMENT_LIST_RESPONSE_CACHE_TTL_MS,
+            async () => {
+                if (authResult.user.role === "doctor" && view === "queue") {
+                    if (!scopedDoctorId || !isObjectId(scopedDoctorId)) {
+                        return [];
+                    }
+                    const queueDate = date ? new Date(date) : undefined;
+                    return appointmentService.getQueueForDoctor(scopedDoctorId, queueDate);
+                }
+
+                return appointmentService.getAll(filter, pagination);
+            }
+        );
+
         return NextResponse.json(appointments);
     } catch (error) {
         console.error("Get appointments error:", error);
@@ -188,6 +180,7 @@ export async function POST(request: NextRequest) {
             allowOutsideWorkingHours: Boolean(emergencyOverride),
         });
 
+        invalidateSchedulingResponseCaches();
         publishAppointmentRealtimeEvent("created", appointment.id);
         return NextResponse.json(appointment, { status: 201 });
     } catch (error: any) {
@@ -263,6 +256,7 @@ export async function PATCH(request: NextRequest) {
             id: authResult.user.id,
             role: authResult.user.role as "admin" | "doctor" | "receptionist",
         });
+        invalidateSchedulingResponseCaches();
         publishAppointmentRealtimeEvent("updated", updated.id);
         return NextResponse.json(updated);
     } catch (error: any) {

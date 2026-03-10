@@ -96,6 +96,13 @@ function getDayRange(date: Date) {
     return { dayStart, dayEnd };
 }
 
+function getUtcDayRange(date: Date) {
+    const dayStart = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
+    const dayEnd = new Date(dayStart);
+    dayEnd.setUTCDate(dayEnd.getUTCDate() + 1);
+    return { dayStart, dayEnd };
+}
+
 function formatDateKey(date: Date) {
     const year = date.getFullYear();
     const month = String(date.getMonth() + 1).padStart(2, "0");
@@ -219,12 +226,6 @@ export const appointmentService = {
                     select: {
                         id: true,
                         name: true,
-                        phone: true,
-                        age: true,
-                        gender: true,
-                        bloodGroup: true,
-                        status: true,
-                        lastVisit: true,
                     },
                 },
                 doctor: {
@@ -254,7 +255,13 @@ export const appointmentService = {
         return await db.appointment.findUnique({
             where: { id },
             include: {
-                patient: true,
+                patient: {
+                    select: {
+                        id: true,
+                        name: true,
+                        phone: true,
+                    },
+                },
                 doctor: {
                     select: {
                         id: true,
@@ -581,10 +588,15 @@ export const appointmentService = {
                     throw new Error("Doctor can only start consultation for assigned patients.");
                 }
 
+                const { dayStart, dayEnd } = getUtcDayRange(existing.date);
                 const alreadyInProgress = await tx.appointment.findFirst({
                     where: {
                         doctorId: existing.doctorId,
                         status: "InProgress",
+                        date: {
+                            gte: dayStart,
+                            lt: dayEnd,
+                        },
                         id: { not: id },
                     },
                     select: { id: true },

@@ -145,6 +145,41 @@ export function DoctorQueue({ doctorId, userRole }: DoctorQueueProps) {
     }
   }, [doctorId, doctors, selectedDate, selectedDoctorId, userRole])
 
+  const applyQueueStatusUpdate = useCallback((appointmentId: string, status: QueuePatient["status"]) => {
+    const now = new Date()
+    setQueue((current) =>
+      current.map((item) => {
+        if (item.appointmentId !== appointmentId) return item
+
+        if (status === "InProgress") {
+          return {
+            ...item,
+            status,
+            startedAt: now,
+            checkInTime: item.checkInTime || now,
+          }
+        }
+
+        if (status === "InQueue") {
+          return {
+            ...item,
+            status,
+            checkInTime: item.checkInTime || now,
+          }
+        }
+
+        return {
+          ...item,
+          status,
+        }
+      }),
+    )
+  }, [])
+
+  const removeQueuePatient = useCallback((appointmentId: string) => {
+    setQueue((current) => current.filter((item) => item.appointmentId !== appointmentId))
+  }, [])
+
   useEffect(() => {
     if (userRole === "doctor") return
     const loadDoctors = async () => {
@@ -170,6 +205,11 @@ export function DoctorQueue({ doctorId, userRole }: DoctorQueueProps) {
   useEffect(() => {
     if (userRole !== "doctor") return
     if (didAutoAlignDateRef.current) return
+    if (loading) return
+    if (queue.length > 0) {
+      didAutoAlignDateRef.current = true
+      return
+    }
 
     const alignDoctorDate = async () => {
       const response = await api.appointments.getAll({
@@ -197,9 +237,9 @@ export function DoctorQueue({ doctorId, userRole }: DoctorQueueProps) {
     }
 
     void alignDoctorDate()
-  }, [didAutoAlignDateRef, doctorId, selectedDate, userRole])
+  }, [didAutoAlignDateRef, doctorId, loading, queue.length, selectedDate, userRole])
 
-  const updateStatus = async (
+  const updateStatus = useCallback(async (
     appointmentId: string,
     status: "InQueue" | "InProgress",
     expectedCurrentStatus: QueuePatient["status"],
@@ -215,9 +255,10 @@ export function DoctorQueue({ doctorId, userRole }: DoctorQueueProps) {
       })
       return false
     }
-    await fetchQueue()
+    applyQueueStatusUpdate(appointmentId, status)
+    void fetchQueue()
     return true
-  }
+  }, [applyQueueStatusUpdate, fetchQueue, toast])
 
   const getPriorityColor = (priority: string) => {
     return priority === "Urgent" ? "destructive" : "secondary"
@@ -412,7 +453,7 @@ export function DoctorQueue({ doctorId, userRole }: DoctorQueueProps) {
     }
 
     setConsultationSaving(false)
-    await fetchQueue()
+    void fetchQueue()
 
     if (action === "save") {
       toast({
@@ -468,7 +509,8 @@ export function DoctorQueue({ doctorId, userRole }: DoctorQueueProps) {
       title: "Consultation completed",
       description: "Patient moved out of active queue.",
     })
-    await fetchQueue()
+    removeQueuePatient(patient.appointmentId)
+    void fetchQueue()
   }
 
   const handleCompleteWithoutPrescription = async () => {
@@ -498,7 +540,8 @@ export function DoctorQueue({ doctorId, userRole }: DoctorQueueProps) {
       title: "Consultation completed",
       description: "Completed without prescription.",
     })
-    await fetchQueue()
+    removeQueuePatient(target.appointmentId)
+    void fetchQueue()
   }
 
   if (loading) {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useTransition } from "react";
+import { useCallback, useEffect, useState, useTransition } from "react";
 import { AlertTriangle, Brain, ClipboardCheck, Loader2, RefreshCw, ShieldAlert, Sparkles } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -76,6 +76,7 @@ interface ClinicalInsightsCardProps {
   title?: string;
   description?: string;
   mode?: "full" | "compact";
+  autoLoad?: boolean;
   onApplyDraft?: (draft: ClinicalInsightDraft) => void;
 }
 
@@ -102,12 +103,14 @@ export function ClinicalInsightsCard({
   appointmentId,
   admissionId,
   title = "AI Clinical Assistant",
-  description = "AI-generated clinical suggestions based on available chart data.",
+  description = "Generate AI clinical suggestions on demand from available chart data.",
   mode = "full",
+  autoLoad = false,
   onApplyDraft,
 }: ClinicalInsightsCardProps) {
   const [isPending, startTransition] = useTransition();
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(Boolean(autoLoad));
+  const [hasRequested, setHasRequested] = useState(Boolean(autoLoad));
   const [data, setData] = useState<InsightResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const aiNeedsSetup =
@@ -116,9 +119,11 @@ export function ClinicalInsightsCard({
       error.toLowerCase().includes("disabled") ||
       error.toLowerCase().includes("api key"));
 
-  const load = (forceRefresh = false) => {
+  const load = useCallback((forceRefresh = false) => {
+    setHasRequested(true);
     startTransition(async () => {
       setLoading(true);
+      setError(null);
       const response = await api.ai.getPatientInsights({
         patientId,
         appointmentId,
@@ -143,11 +148,22 @@ export function ClinicalInsightsCard({
       setError(null);
       setData(payload as InsightResponse);
     });
-  };
+  }, [admissionId, appointmentId, patientId, startTransition]);
 
   useEffect(() => {
-    load(false);
-  }, [patientId, appointmentId, admissionId]);
+    setData(null);
+    setError(null);
+    setLoading(false);
+    setHasRequested(Boolean(autoLoad));
+
+    if (autoLoad) {
+      load(false);
+    }
+  }, [autoLoad, load]);
+
+  const hasManualPrompt = !loading && !data && !error && !hasRequested;
+  const actionLabel = hasRequested || data || error ? "Refresh AI" : "Generate AI";
+  const shouldForceRefresh = hasRequested || Boolean(data) || Boolean(error);
 
   return (
     <Card className="border-border/70 bg-background text-foreground shadow-sm">
@@ -167,9 +183,9 @@ export function ClinicalInsightsCard({
                 Apply AI Draft
               </Button>
             ) : null}
-            <Button variant="outline" size="sm" onClick={() => load(true)} disabled={loading || isPending}>
+            <Button variant="outline" size="sm" onClick={() => load(shouldForceRefresh)} disabled={loading || isPending}>
               {(loading || isPending) ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <RefreshCw className="mr-2 h-4 w-4" />}
-              Refresh AI
+              {actionLabel}
             </Button>
           </div>
         </div>
@@ -183,7 +199,14 @@ export function ClinicalInsightsCard({
           </AlertDescription>
         </Alert>
 
-        {loading ? (
+        {hasManualPrompt ? (
+          <div className="rounded-lg border border-dashed border-border/70 bg-muted/20 p-4">
+            <p className="text-sm font-medium">AI is manual on this screen</p>
+            <p className="mt-1 text-sm text-muted-foreground">
+              No AI request is sent until you press Generate AI.
+            </p>
+          </div>
+        ) : loading ? (
           <div className="flex items-center justify-center py-6 text-sm text-muted-foreground">
             <Loader2 className="mr-2 h-4 w-4 animate-spin" />
             Generating AI insight from patient context...

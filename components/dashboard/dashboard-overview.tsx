@@ -263,7 +263,7 @@ export function DashboardOverview({ user }: DashboardOverviewProps) {
         title: "Consultation started",
         description: `${appointment.patientName} moved to active consultation.`,
       });
-      await refetch();
+      void refetch();
       router.push("/queue");
       return;
     }
@@ -294,7 +294,7 @@ export function DashboardOverview({ user }: DashboardOverviewProps) {
           ? `${appointment.patientName} is marked as arrived.`
           : `${appointment.patientName} is ready for the doctor queue.`,
     });
-    await refetch();
+    void refetch();
   };
 
   const mobileRoleLabel = isReceptionist ? "Front Desk" : isDoctor ? user.name : "Clinic Admin";

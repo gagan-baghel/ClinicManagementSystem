@@ -18,6 +18,13 @@ interface AuthContextType {
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
+function toLocalDateYYYYMMDD(date: Date) {
+    const year = date.getFullYear();
+    const month = String(date.getMonth() + 1).padStart(2, "0");
+    const day = String(date.getDate()).padStart(2, "0");
+    return `${year}-${month}-${day}`;
+}
+
 export function AuthProvider({ children }: { children: React.ReactNode }) {
     const [user, setUser] = useState<User | null>(null);
     const [isLoading, setIsLoading] = useState(true);
@@ -34,29 +41,29 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                 const timeout = setTimeout(() => controller.abort(), 8000);
                 try {
                     const res = await fetch("/api/auth/me", { credentials: "include", signal: controller.signal });
-                    if (!res.ok) return null;
-                    return await res.json();
+                    if (!res.ok) {
+                        return { data: null, shouldRetry: false };
+                    }
+                    return { data: await res.json(), shouldRetry: false };
                 } catch (error) {
                     if (cancelled || (error as Error)?.name === "AbortError") {
-                        return null;
+                        return { data: null, shouldRetry: false };
                     }
-                    throw error;
+                    return { data: null, shouldRetry: true };
                 } finally {
                     clearTimeout(timeout);
                 }
             };
             try {
-                let userData = await attempt();
-                if (!userData) {
-                    await new Promise((resolve) => setTimeout(resolve, 400));
-                    if (cancelled) return;
-                    userData = await attempt();
+                let sessionResult = await attempt();
+                if (!sessionResult.data && sessionResult.shouldRetry && !cancelled) {
+                    sessionResult = await attempt();
                 }
 
                 if (cancelled) return;
 
-                if (userData) {
-                    setUser(userData);
+                if (sessionResult.data) {
+                    setUser(sessionResult.data);
                 } else {
                     setUser(null);
                 }
@@ -97,6 +104,31 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             if (res.ok) {
                 const data = await res.json();
                 setUser(data.user);
+                const today = toLocalDateYYYYMMDD(new Date());
+                router.prefetch("/dashboard");
+                void fetch("/api/dashboard/stats", { credentials: "include" }).catch(() => null);
+                const doctorsWarmup = fetch("/api/auth/doctors", { credentials: "include" })
+                    .then(async (response) => {
+                        if (!response.ok) return [];
+                        const payload = await response.json();
+                        return Array.isArray(payload) ? payload : [];
+                    })
+                    .catch(() => []);
+
+                if (data.user?.role === "doctor") {
+                    router.prefetch("/queue");
+                    void fetch(`/api/appointments?date=${today}&view=queue&limit=80`, { credentials: "include" }).catch(() => null);
+                } else {
+                    router.prefetch("/appointments");
+                    void doctorsWarmup.then((doctors) => {
+                        const firstDoctorId = doctors[0]?.id;
+                        if (!firstDoctorId) return null;
+                        return fetch(
+                            `/api/appointments?date=${today}&doctorId=${firstDoctorId}&limit=80`,
+                            { credentials: "include" }
+                        ).catch(() => null);
+                    });
+                }
                 router.push("/dashboard");
             } else {
                 const contentType = res.headers.get("content-type") || "";

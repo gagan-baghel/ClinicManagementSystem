@@ -3,6 +3,7 @@ import db from "@/lib/db";
 import { requirePermission, getClientIp, getUserAgent } from "@/lib/rbac";
 import { z } from "zod";
 import { ROLE_LIMITS } from "@/config/roles";
+import { invalidateUserDirectoryResponseCaches } from "@/lib/route-response-caches";
 
 const updateUserSchema = z.object({
     isActive: z.boolean().optional(),
@@ -198,6 +199,7 @@ export async function PATCH(
             },
         });
 
+        invalidateUserDirectoryResponseCaches();
         return NextResponse.json({ user: updatedUser });
     } catch (error) {
         console.error("Error updating user:", error);
