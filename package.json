@@ -5,7 +5,14 @@
   "scripts": {
     "clean": "rm -rf .next .next-dev",
     "build": "prisma generate && next build",
+    "db:backfill": "ts-node -P scripts/tsconfig.json prisma/backfill-clinic-id.ts",
+    "check": "npm run check:tenancy && npm run check:errors",
+    "check:tenancy": "ts-node -P scripts/tsconfig.json scripts/check-tenant-scope.ts",
+    "check:errors": "ts-node -P scripts/tsconfig.json scripts/check-error-disclosure.ts",
+    "check:api": "ts-node -P scripts/tsconfig.json scripts/check-api-isolation.ts",
+    "typecheck": "tsc --noEmit",
     "dev": "next dev",
+    "e2e": "ts-node -P scripts/tsconfig.json scripts/e2e-smoke.ts",
     "lint": "next lint",
     "postinstall": "prisma generate",
     "start": "next start"
@@ -74,7 +81,6 @@
     "@types/node": "^22",
     "@types/react": "^19",
     "@types/react-dom": "^19",
-    "playwright": "^1.58.2",
     "postcss": "^8.5",
     "prisma": "^5.22.0",
     "tailwindcss": "^3.4.17",

@@ -17,7 +17,7 @@ export async function GET(request: NextRequest) {
         const status = searchParams.get("status");
 
         // Build filter
-        const clinicIdScope = authResult.user.clinicId || "clinic_1";
+        const clinicIdScope = authResult.user.clinicId;
         const where: any = {};
         where.clinicId = clinicIdScope;
         if (role && (role === "admin" || role === "doctor" || role === "receptionist")) {

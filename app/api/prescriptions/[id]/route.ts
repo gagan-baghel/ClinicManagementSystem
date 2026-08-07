@@ -125,6 +125,7 @@ export async function PATCH(request: NextRequest, { params }: RouteContext) {
 
         await db.auditLog.create({
             data: {
+                clinicId: authResult.user.clinicId,
                 userId: authResult.user.id,
                 action: "UPDATE",
                 entityType: "Prescription",

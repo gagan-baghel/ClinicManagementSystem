@@ -8,49 +8,52 @@ datasource db {
 }
 
 model User {
-  id                String   @id @default(auto()) @map("_id") @db.ObjectId
-  email             String   @unique
+  id                String    @id @default(auto()) @map("_id") @db.ObjectId
+  email             String    @unique
   password          String
   name              String
-  role              String   // "admin" | "doctor" | "receptionist"
-  clinicId          String?
-  isActive          Boolean  @default(true)
+  role              String // "admin" | "doctor" | "receptionist"
+  clinicId          String
+  isActive          Boolean   @default(true)
   lastLoginAt       DateTime?
   passwordChangedAt DateTime?
-  createdAt         DateTime @default(now())
-  updatedAt         DateTime @updatedAt
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
 
-  appointmentsAsDoctor Appointment[] @relation("DoctorAppointments")
+  appointmentsAsDoctor Appointment[]        @relation("DoctorAppointments")
   prescriptions        Prescription[]
   encounters           Encounter[]
   auditLogs            AuditLog[]
-  admissionsAsDoctor   Admission[]   @relation("AdmissionDoctor")
-  admissionsCreated    Admission[]   @relation("AdmissionCreatedBy")
+  admissionsAsDoctor   Admission[]          @relation("AdmissionDoctor")
+  admissionsCreated    Admission[]          @relation("AdmissionCreatedBy")
   admissionUpdates     AdmissionUpdate[]
+  passwordResetTokens  PasswordResetToken[]
 
+  @@index([clinicId, role, isActive])
   @@map("users")
 }
 
 model Patient {
-  id               String   @id @default(auto()) @map("_id") @db.ObjectId
-  name             String
-  age              Int
-  gender           String
-  phone            String   @unique
-  email            String?
-  address          String?
-  notes            String?
-  bloodGroup       String?  // "A+", "B+", "O+", "AB+", etc.
-  status           String   @default("Active")
-  
+  id         String  @id @default(auto()) @map("_id") @db.ObjectId
+  clinicId   String
+  name       String
+  age        Int
+  gender     String
+  phone      String
+  email      String?
+  address    String?
+  notes      String?
+  bloodGroup String? // "A+", "B+", "O+", "AB+", etc.
+  status     String  @default("Active")
+
   // Embedded documents (MongoDB advantage)
-  emergencyContact Json?    // { name, phone, relationship }
-  insuranceInfo    Json?    // { provider, policyNumber, validUntil }
+  emergencyContact Json? // { name, phone, relationship }
+  insuranceInfo    Json? // { provider, policyNumber, validUntil }
   allergies        String[] // Array of allergy strings
-  
-  lastVisit        DateTime @default(now())
-  createdAt        DateTime @default(now())
-  updatedAt        DateTime @updatedAt
+
+  lastVisit DateTime @default(now())
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
   appointments  Appointment[]
   encounters    Encounter[]
@@ -58,21 +61,25 @@ model Patient {
   bills         Bill[]
   admissions    Admission[]
 
-  @@index([status, updatedAt])
-  @@index([name])
+  // Phone is unique per clinic, not globally — two clinics may both treat the
+  // same person, and one clinic must never block registration in another.
+  @@unique([clinicId, phone])
+  @@index([clinicId, status, updatedAt])
+  @@index([clinicId, name])
   @@map("patients")
 }
 
 model Appointment {
-  id                 String    @id @default(auto()) @map("_id") @db.ObjectId
-  date               DateTime
-  time               String
-  status             String    // "Scheduled", "Arrived", "InQueue", "InProgress", "OnHold", "NoShow", "Completed", "Cancelled"
-  type               String    // "Check-up", "Consultation", "Follow-up"
-  reason             String?
-  priority           String    @default("Normal") // "Urgent", "Normal"
-  queueToken         Int       @default(0)
-  
+  id         String   @id @default(auto()) @map("_id") @db.ObjectId
+  clinicId   String
+  date       DateTime
+  time       String
+  status     String // "Scheduled", "Arrived", "InQueue", "InProgress", "OnHold", "NoShow", "Completed", "Cancelled"
+  type       String // "Check-up", "Consultation", "Follow-up"
+  reason     String?
+  priority   String   @default("Normal") // "Urgent", "Normal"
+  queueToken Int      @default(0)
+
   checkInTime        DateTime?
   arrivedAt          DateTime?
   inQueueAt          DateTime?
@@ -82,23 +89,23 @@ model Appointment {
   completedAt        DateTime?
   cancelledAt        DateTime?
   cancellationReason String?
-  
-  patientId          String    @db.ObjectId
-  patient            Patient   @relation(fields: [patientId], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  
-  doctorId           String    @db.ObjectId
-  doctor             User      @relation("DoctorAppointments", fields: [doctorId], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  
-  encounter          Encounter?
-  
-  createdAt          DateTime  @default(now())
-  updatedAt          DateTime  @updatedAt
-  transitions        AppointmentStatusTransition[]
 
-  @@index([doctorId, date, status])
-  @@index([date, status])
-  @@index([patientId, date])
-  @@index([updatedAt])
+  patientId String  @db.ObjectId
+  patient   Patient @relation(fields: [patientId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  doctorId String @db.ObjectId
+  doctor   User   @relation("DoctorAppointments", fields: [doctorId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  encounter Encounter?
+
+  createdAt   DateTime                      @default(now())
+  updatedAt   DateTime                      @updatedAt
+  transitions AppointmentStatusTransition[]
+
+  @@index([clinicId, doctorId, date, status])
+  @@index([clinicId, date, status])
+  @@index([clinicId, patientId, date])
+  @@index([clinicId, updatedAt])
   @@map("appointments")
 }
 
@@ -107,12 +114,12 @@ model AppointmentStatusTransition {
   appointmentId String      @db.ObjectId
   appointment   Appointment @relation(fields: [appointmentId], references: [id], onDelete: Cascade, onUpdate: Cascade)
 
-  fromStatus    String
-  toStatus      String
-  reason        String?
-  actorId       String?     @db.ObjectId
-  actorRole     String?
-  createdAt     DateTime    @default(now())
+  fromStatus String
+  toStatus   String
+  reason     String?
+  actorId    String?  @db.ObjectId
+  actorRole  String?
+  createdAt  DateTime @default(now())
 
   @@index([appointmentId, createdAt])
   @@map("appointment_status_transitions")
@@ -120,67 +127,71 @@ model AppointmentStatusTransition {
 
 model Encounter {
   id             String   @id @default(auto()) @map("_id") @db.ObjectId
+  clinicId       String
   encounterDate  DateTime @default(now())
   chiefComplaint String
-  
-  // Embedded vital signs (MongoDB advantage)
-  vitalSigns     Json?    // { bp, heartRate, temperature, weight, height, spo2 }
-  
-  examination    String?
-  diagnosis      String
-  treatment      String?
-  notes          String?
-  status         String   @default("InProgress") // "InProgress", "Completed"
-  
-  appointmentId  String   @unique @db.ObjectId
-  appointment    Appointment @relation(fields: [appointmentId], references: [id], onDelete: Cascade, onUpdate: Cascade)
-  
-  patientId      String   @db.ObjectId
-  patient        Patient  @relation(fields: [patientId], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  
-  doctorId       String   @db.ObjectId
-  doctor         User     @relation(fields: [doctorId], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  
-  prescription   Prescription?
-  
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
 
+  // Embedded vital signs (MongoDB advantage)
+  vitalSigns Json? // { bp, heartRate, temperature, weight, height, spo2 }
+
+  examination String?
+  diagnosis   String
+  treatment   String?
+  notes       String?
+  status      String  @default("InProgress") // "InProgress", "Completed"
+
+  appointmentId String      @unique @db.ObjectId
+  appointment   Appointment @relation(fields: [appointmentId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  patientId String  @db.ObjectId
+  patient   Patient @relation(fields: [patientId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  doctorId String @db.ObjectId
+  doctor   User   @relation(fields: [doctorId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  prescription Prescription?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([clinicId, patientId])
   @@map("encounters")
 }
 
 model Prescription {
-  id            String   @id @default(auto()) @map("_id") @db.ObjectId
+  id            String    @id @default(auto()) @map("_id") @db.ObjectId
+  clinicId      String
   diagnosis     String
   instructions  String?
   pharmacyNotes String?
   followUpDate  DateTime?
-  date          DateTime @default(now())
+  date          DateTime  @default(now())
 
-  encounterId   String   @unique @db.ObjectId
-  encounter     Encounter @relation(fields: [encounterId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  encounterId String    @unique @db.ObjectId
+  encounter   Encounter @relation(fields: [encounterId], references: [id], onDelete: Cascade, onUpdate: Cascade)
 
-  doctorId      String   @db.ObjectId
-  doctor        User     @relation(fields: [doctorId], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  
-  patientId     String   @db.ObjectId
-  patient       Patient  @relation(fields: [patientId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  doctorId String @db.ObjectId
+  doctor   User   @relation(fields: [doctorId], references: [id], onDelete: NoAction, onUpdate: NoAction)
 
-  items         PrescriptionItem[]
+  patientId String  @db.ObjectId
+  patient   Patient @relation(fields: [patientId], references: [id], onDelete: NoAction, onUpdate: NoAction)
 
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
+  items PrescriptionItem[]
 
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([clinicId, patientId, date])
   @@map("prescriptions")
 }
 
 model PrescriptionItem {
-  id             String       @id @default(auto()) @map("_id") @db.ObjectId
-  medicine       String
-  dosage         String
-  frequency      String
-  duration       String
-  
+  id        String @id @default(auto()) @map("_id") @db.ObjectId
+  medicine  String
+  dosage    String
+  frequency String
+  duration  String
+
   prescriptionId String       @db.ObjectId
   prescription   Prescription @relation(fields: [prescriptionId], references: [id], onDelete: Cascade, onUpdate: Cascade)
 
@@ -188,40 +199,41 @@ model PrescriptionItem {
 }
 
 model Bill {
-  id            String   @id @default(auto()) @map("_id") @db.ObjectId
-  subtotal      Float    // Amount before tax/discount
+  id            String @id @default(auto()) @map("_id") @db.ObjectId
+  clinicId      String
+  subtotal      Float // Amount before tax/discount
   tax           Float
   discount      Float
-  totalAmount   Float    // Final amount
-  paidAmount    Float    @default(0)
-  balanceAmount Float    // totalAmount - paidAmount
-  
-  status        String   // Legacy display status: "Pending", "PartiallyPaid", "Paid", "Refunded", "Voided"
-  billStatus    String   @default("DRAFT") // "DRAFT", "FINAL", "VOID"
-  paymentStatus String   @default("UNPAID") // "UNPAID", "PARTIAL", "PAID", "REFUNDED"
-  paymentMethod String   // "Cash", "Card", "UPI"
-  refundedAmount Float   @default(0)
-  refundedAt    DateTime?
-  voidReason    String?
-  voidedAt      DateTime?
-  
-  date          DateTime @default(now())
-  dueDate       DateTime?
-  paidAt        DateTime?
+  totalAmount   Float // Final amount
+  paidAmount    Float  @default(0)
+  balanceAmount Float // totalAmount - paidAmount
 
-  patientId     String   @db.ObjectId
-  patient       Patient  @relation(fields: [patientId], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  
-  encounterId   String?  @db.ObjectId // Optional link to encounter
+  status         String // Legacy display status: "Pending", "PartiallyPaid", "Paid", "Refunded", "Voided"
+  billStatus     String    @default("DRAFT") // "DRAFT", "FINAL", "VOID"
+  paymentStatus  String    @default("UNPAID") // "UNPAID", "PARTIAL", "PAID", "REFUNDED"
+  paymentMethod  String // "Cash", "Card", "UPI"
+  refundedAmount Float     @default(0)
+  refundedAt     DateTime?
+  voidReason     String?
+  voidedAt       DateTime?
 
-  items         BillItem[]
+  date    DateTime  @default(now())
+  dueDate DateTime?
+  paidAt  DateTime?
 
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
+  patientId String  @db.ObjectId
+  patient   Patient @relation(fields: [patientId], references: [id], onDelete: NoAction, onUpdate: NoAction)
 
-  @@index([patientId, date])
-  @@index([date, paymentStatus])
-  @@index([encounterId])
+  encounterId String? @db.ObjectId // Optional link to encounter
+
+  items BillItem[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([clinicId, patientId, date])
+  @@index([clinicId, date, paymentStatus])
+  @@index([clinicId, encounterId])
   @@map("bills")
 }
 
@@ -229,48 +241,82 @@ model BillItem {
   id          String @id @default(auto()) @map("_id") @db.ObjectId
   description String
   amount      Float
-  
-  billId      String @db.ObjectId
-  bill        Bill   @relation(fields: [billId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  billId String @db.ObjectId
+  bill   Bill   @relation(fields: [billId], references: [id], onDelete: Cascade, onUpdate: Cascade)
 
   @@map("bill_items")
 }
 
 model AuditLog {
-  id         String   @id @default(auto()) @map("_id") @db.ObjectId
-  userId     String   @db.ObjectId
-  user       User     @relation(fields: [userId], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  
-  action     String   // "CREATE", "UPDATE", "DELETE", "LOGIN", "LOGOUT"
-  entityType String   // "Patient", "Appointment", "Bill", etc.
-  entityId   String?  // Can be ObjectId string
-  
-  // Embedded changes document (MongoDB advantage)
-  changes    Json?    // { before: {...}, after: {...} }
-  
-  ipAddress  String?
-  userAgent  String?
-  createdAt  DateTime @default(now())
+  id       String @id @default(auto()) @map("_id") @db.ObjectId
+  clinicId String
+  userId   String @db.ObjectId
+  user     User   @relation(fields: [userId], references: [id], onDelete: NoAction, onUpdate: NoAction)
 
+  action     String // "CREATE", "UPDATE", "DELETE", "LOGIN", "LOGOUT"
+  entityType String // "Patient", "Appointment", "Bill", etc.
+  entityId   String? // Can be ObjectId string
+
+  // Embedded changes document (MongoDB advantage)
+  changes Json? // { before: {...}, after: {...} }
+
+  ipAddress String?
+  userAgent String?
+  createdAt DateTime @default(now())
+
+  @@index([clinicId, createdAt])
+  @@index([clinicId, entityType, entityId])
   @@map("audit_logs")
 }
 
 model Service {
-  id     String  @id @default(auto()) @map("_id") @db.ObjectId
-  name   String
-  price  Float
-  active Boolean @default(true)
+  id       String  @id @default(auto()) @map("_id") @db.ObjectId
+  clinicId String
+  name     String
+  price    Float
+  active   Boolean @default(true)
 
+  @@index([clinicId, active])
   @@map("services")
 }
 
 model RealtimeEvent {
   id        String   @id @default(auto()) @map("_id") @db.ObjectId
+  clinicId  String
   channel   String
   payload   Json
   createdAt DateTime @default(now())
 
+  @@index([clinicId, channel, createdAt])
   @@map("realtime_events")
+}
+
+// Single-use password reset token. Only the SHA-256 hash is stored, so a
+// database read cannot be replayed to take over an account.
+model PasswordResetToken {
+  id        String    @id @default(auto()) @map("_id") @db.ObjectId
+  tokenHash String    @unique
+  userId    String    @db.ObjectId
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId, createdAt])
+  @@map("password_reset_tokens")
+}
+
+// Durable rate-limit counter. Survives serverless cold starts and is shared
+// across instances, unlike the previous in-memory Map.
+model RateLimitCounter {
+  id      String   @id @default(auto()) @map("_id") @db.ObjectId
+  key     String   @unique
+  count   Int      @default(0)
+  resetAt DateTime
+
+  @@index([resetAt])
+  @@map("rate_limit_counters")
 }
 
 model AppointmentSlotLock {
@@ -298,19 +344,19 @@ model ActiveAdmissionLock {
 }
 
 model Admission {
-  id                  String   @id @default(auto()) @map("_id") @db.ObjectId
-  patientId           String   @db.ObjectId
-  patient             Patient  @relation(fields: [patientId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  id        String  @id @default(auto()) @map("_id") @db.ObjectId
+  patientId String  @db.ObjectId
+  patient   Patient @relation(fields: [patientId], references: [id], onDelete: Cascade, onUpdate: Cascade)
 
-  doctorId            String   @db.ObjectId
-  doctor              User     @relation("AdmissionDoctor", fields: [doctorId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  doctorId String @db.ObjectId
+  doctor   User   @relation("AdmissionDoctor", fields: [doctorId], references: [id], onDelete: NoAction, onUpdate: NoAction)
 
-  admittedById        String?  @db.ObjectId
-  admittedBy          User?    @relation("AdmissionCreatedBy", fields: [admittedById], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  admittedById String? @db.ObjectId
+  admittedBy   User?   @relation("AdmissionCreatedBy", fields: [admittedById], references: [id], onDelete: SetNull, onUpdate: NoAction)
 
   clinicId            String
-  status              String   @default("Admitted") // "Admitted" | "UnderObservation" | "ReadyForDischarge" | "Discharged"
-  severity            String   @default("Stable") // "Critical" | "Moderate" | "Stable"
+  status              String    @default("Admitted") // "Admitted" | "UnderObservation" | "ReadyForDischarge" | "Discharged"
+  severity            String    @default("Stable") // "Critical" | "Moderate" | "Stable"
   reason              String
   symptoms            String[]
   roomNumber          String?
@@ -324,10 +370,10 @@ model Admission {
   latestDoctorNotes   String?
   latestTestsSummary  String?
   latestVitals        Json?
-  admittedAt          DateTime @default(now())
+  admittedAt          DateTime  @default(now())
   dischargedAt        DateTime?
-  createdAt           DateTime @default(now())
-  updatedAt           DateTime @updatedAt
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
 
   updates AdmissionUpdate[]
 
@@ -338,12 +384,12 @@ model Admission {
 }
 
 model AdmissionUpdate {
-  id                 String    @id @default(auto()) @map("_id") @db.ObjectId
-  admissionId        String    @db.ObjectId
-  admission          Admission @relation(fields: [admissionId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  id          String    @id @default(auto()) @map("_id") @db.ObjectId
+  admissionId String    @db.ObjectId
+  admission   Admission @relation(fields: [admissionId], references: [id], onDelete: Cascade, onUpdate: Cascade)
 
-  authorId           String?   @db.ObjectId
-  author             User?     @relation(fields: [authorId], references: [id], onDelete: SetNull, onUpdate: NoAction)
+  authorId String? @db.ObjectId
+  author   User?   @relation(fields: [authorId], references: [id], onDelete: SetNull, onUpdate: NoAction)
 
   authorRole         String?
   noteType           String    @default("MONITORING") // "MONITORING" | "STATUS" | "TEST" | "PROCEDURE" | "FOLLOW_UP"
@@ -361,15 +407,16 @@ model AdmissionUpdate {
 }
 
 model AiConfig {
-  id             String   @id @default(auto()) @map("_id") @db.ObjectId
-  clinicId       String   @unique
-  provider       String   @default("openai")
-  enabled        Boolean  @default(false)
-  model          String   @default("gpt-5-mini")
+  id              String   @id @default(auto()) @map("_id") @db.ObjectId
+  clinicId        String   @unique
+  // NOTE: clinicId is the tenant key AND the natural key here — one config per clinic.
+  provider        String   @default("openai")
+  enabled         Boolean  @default(false)
+  model           String   @default("gpt-5-mini")
   encryptedApiKey String?
-  apiKeyLastFour String?
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
+  apiKeyLastFour  String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
 
   @@map("ai_config")
 }

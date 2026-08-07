@@ -4,7 +4,8 @@ import * as bcrypt from "bcryptjs";
 import { z } from "zod";
 import { requirePermission, getClientIp, getUserAgent } from "@/lib/rbac";
 import { respondToRouteError } from "@/lib/route-error";
-import { rateLimiter } from "@/lib/rate-limit";
+import { consumeRateLimit } from "@/lib/rate-limit";
+import { withoutTenantScope } from "@/lib/tenant-context";
 
 const makeAdminSchema = z.object({
   name: z.string().trim().min(2, "Name must be at least 2 characters"),
@@ -19,14 +20,19 @@ const makeAdminSchema = z.object({
 
 export async function POST(request: NextRequest) {
   try {
-    const activeAdminCount = await db.user.count({ where: { role: "admin", isActive: true } });
+    // Whether *any* clinic has an admin yet decides if bootstrap is allowed,
+    // so this count is intentionally global.
+    const activeAdminCount = await withoutTenantScope(() =>
+      db.user.count({ where: { role: "admin", isActive: true } })
+    );
     const clientIp = getClientIp(request);
 
     // Rate limit: 1 request per minute per IP
-    if (rateLimiter.isRateLimited(`makeadmin:${clientIp}`, 1, 60_000)) {
+    const throttle = await consumeRateLimit(`makeadmin:${clientIp}`, 1, 60_000);
+    if (throttle.limited) {
       return NextResponse.json(
         { error: "Too many requests. Please wait before retrying admin setup." },
-        { status: 429 }
+        { status: 429, headers: { "Retry-After": String(throttle.retryAfterSeconds) } }
       );
     }
 
@@ -78,47 +84,59 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    const existing = await db.user.findUnique({ where: { email } });
-    if (existing) {
+    // Provisioning a clinic's first admin is inherently a cross-tenant action:
+    // there is no clinic in scope yet, and the email uniqueness check must span
+    // every clinic. clinicId is set explicitly on both writes below.
+    const { created } = await withoutTenantScope(async () => {
+      const existing = await db.user.findUnique({ where: { email } });
+      if (existing) {
+        return { created: null };
+      }
+
+      const resolvedClinicId = clinicId || "clinic_1";
+      const hashedPassword = await bcrypt.hash(password, 10);
+      const newAdmin = await db.user.create({
+        data: {
+          name,
+          email,
+          password: hashedPassword,
+          role: "admin",
+          clinicId: resolvedClinicId,
+          isActive: true,
+        },
+        select: {
+          id: true,
+          name: true,
+          email: true,
+          role: true,
+          clinicId: true,
+        },
+      });
+
+      await db.auditLog.create({
+        data: {
+          clinicId: newAdmin.clinicId,
+          userId: newAdmin.id,
+          action: "CREATE",
+          entityType: "User",
+          entityId: newAdmin.id,
+          changes: {
+            after: {
+              role: "admin",
+              bootstrap: activeAdminCount === 0,
+            },
+          },
+          ipAddress: clientIp,
+          userAgent: getUserAgent(request),
+        },
+      });
+
+      return { created: newAdmin };
+    });
+
+    if (!created) {
       return NextResponse.json({ error: "Email already registered" }, { status: 400 });
     }
-
-    const resolvedClinicId = clinicId || "clinic_1";
-    const hashedPassword = await bcrypt.hash(password, 10);
-    const created = await db.user.create({
-      data: {
-        name,
-        email,
-        password: hashedPassword,
-        role: "admin",
-        clinicId: resolvedClinicId,
-        isActive: true,
-      },
-      select: {
-        id: true,
-        name: true,
-        email: true,
-        role: true,
-        clinicId: true,
-      },
-    });
-
-    await db.auditLog.create({
-      data: {
-        userId: created.id,
-        action: "CREATE",
-        entityType: "User",
-        entityId: created.id,
-        changes: {
-          after: {
-            role: "admin",
-            bootstrap: activeAdminCount === 0,
-          },
-        },
-        ipAddress: clientIp,
-        userAgent: getUserAgent(request),
-      },
-    });
 
     return NextResponse.json({ user: created }, { status: 201 });
   } catch (error) {

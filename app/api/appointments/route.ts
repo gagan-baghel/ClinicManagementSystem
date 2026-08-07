@@ -29,7 +29,7 @@ export async function GET(request: NextRequest) {
 
         const isObjectId = (value: string) => /^[a-fA-F0-9]{24}$/.test(value);
         const scopedDoctorId = authResult.user.role === "doctor" ? authResult.user.id : undefined;
-        const clinicIdScope = authResult.user.clinicId || "clinic_1";
+        const clinicIdScope = authResult.user.clinicId;
 
         const filter: any = {};
 
@@ -139,7 +139,7 @@ export async function POST(request: NextRequest) {
             );
         }
 
-        const clinicIdScope = authResult.user.clinicId || "clinic_1";
+        const clinicIdScope = authResult.user.clinicId;
         const selectedDoctor = await db.user.findFirst({
             where: {
                 id: doctorId,
@@ -169,6 +169,7 @@ export async function POST(request: NextRequest) {
         }
 
         const appointment = await appointmentService.create({
+            clinicId: authResult.user.clinicId,
             patient: { connect: { id: patientId } },
             doctor: { connect: { id: doctorId } },
             date: parsedDate,

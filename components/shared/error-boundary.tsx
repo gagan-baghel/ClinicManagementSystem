@@ -3,6 +3,7 @@
 import React, { Component, ReactNode } from 'react';
 import { AlertCircle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { logError } from '@/lib/logger';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 
 interface Props {
@@ -29,12 +30,13 @@ export class ErrorBoundary extends Component<Props, State> {
     }
 
     componentDidCatch(error: Error, errorInfo: React.ErrorInfo) {
-        // Log error to console in development
-        if (process.env.NODE_ENV === 'development') {
-            console.error('Error caught by boundary:', error, errorInfo);
-        }
-
-        // TODO: Send to error tracking service (e.g., Sentry)
+        // Structured so browser-console output and any future forwarding to a
+        // collector share one shape. Emitted in every environment: a crash that
+        // only surfaces in development is a crash nobody hears about.
+        logError('ui.error_boundary', error, {
+            componentStack: errorInfo.componentStack,
+            path: typeof window !== 'undefined' ? window.location.pathname : undefined,
+        });
     }
 
     handleReset = () => {

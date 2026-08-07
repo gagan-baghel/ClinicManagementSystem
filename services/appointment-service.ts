@@ -1,4 +1,5 @@
-import db from "@/lib/db";
+import db, { type DbExecutor } from "@/lib/db";
+import { currentClinicId } from "@/lib/tenant-context";
 import { AppError } from "@/lib/app-error";
 import { Appointment, Prisma } from "@prisma/client";
 import {
@@ -41,7 +42,6 @@ const CLINIC_CLOSE_MINUTES = 18 * 60; // 18:00
 const SLOT_MINUTES = 15;
 const SLOT_CONFLICT_MESSAGE = "Doctor already has an appointment in this time slot";
 
-type DbExecutor = Prisma.TransactionClient | typeof db;
 
 type StatusActor = { id: string; role: UserRole };
 
@@ -610,6 +610,7 @@ export const appointmentService = {
                 if (!existing.encounter) {
                     await tx.encounter.create({
                         data: {
+                            clinicId: currentClinicId(),
                             appointmentId: existing.id,
                             patientId: existing.patientId,
                             doctorId: existing.doctorId,

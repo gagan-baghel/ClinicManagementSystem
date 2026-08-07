@@ -1,4 +1,5 @@
 import db from "@/lib/db";
+import { currentClinicId } from "@/lib/tenant-context";
 import { AppError } from "@/lib/app-error";
 import { Prescription, Prisma } from "@prisma/client";
 
@@ -26,6 +27,7 @@ export const prescriptionService = {
     }): Promise<Prescription> => {
         return await db.prescription.create({
             data: {
+                clinicId: currentClinicId(),
                 encounterId: data.encounterId,
                 doctorId: data.doctorId,
                 patientId: data.patientId,

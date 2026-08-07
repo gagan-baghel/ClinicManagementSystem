@@ -1,11 +1,10 @@
 import { Prisma } from "@prisma/client";
 import { AppError } from "@/lib/app-error";
-import db from "@/lib/db";
+import db, { type DbExecutor } from "@/lib/db";
 
 type AdmissionStatus = "Admitted" | "UnderObservation" | "ReadyForDischarge" | "Discharged";
 type AdmissionSeverity = "Critical" | "Moderate" | "Stable";
 type AdmissionNoteType = "MONITORING" | "STATUS" | "TEST" | "PROCEDURE" | "FOLLOW_UP";
-type DbExecutor = Prisma.TransactionClient | typeof db;
 
 const ACTIVE_ADMISSION_CONFLICT_MESSAGE = "Patient already has an active admission in this clinic";
 

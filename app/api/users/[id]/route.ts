@@ -59,8 +59,8 @@ export async function PATCH(
             );
         }
 
-        const clinicIdScope = authResult.user.clinicId || "clinic_1";
-        if ((existingUser.clinicId || "clinic_1") !== clinicIdScope) {
+        const clinicIdScope = authResult.user.clinicId;
+        if (existingUser.clinicId !== clinicIdScope) {
             return NextResponse.json(
                 { error: "Forbidden - Cannot update user from another clinic" },
                 { status: 403 }
@@ -177,6 +177,7 @@ export async function PATCH(
         // Create audit log
         await db.auditLog.create({
             data: {
+                clinicId: authResult.user.clinicId,
                 userId: authResult.user.id,
                 action: "UPDATE",
                 entityType: "User",

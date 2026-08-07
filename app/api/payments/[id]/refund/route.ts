@@ -29,6 +29,7 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
 
     await db.auditLog.create({
       data: {
+        clinicId: authResult.user.clinicId,
         userId: authResult.user.id,
         action: "UPDATE",
         entityType: "Bill",

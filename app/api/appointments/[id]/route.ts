@@ -28,7 +28,7 @@ export async function GET(
             );
         }
 
-        const clinicIdScope = authResult.user.clinicId || "clinic_1";
+        const clinicIdScope = authResult.user.clinicId;
         if (authResult.user.role !== "doctor") {
             const appointmentClinicId = (appointment as any).doctor?.clinicId || null;
             if (appointmentClinicId && appointmentClinicId !== clinicIdScope) {
@@ -70,7 +70,7 @@ export async function PATCH(
             );
         }
 
-        const clinicIdScope = authResult.user.clinicId || "clinic_1";
+        const clinicIdScope = authResult.user.clinicId;
         if (authResult.user.role !== "doctor") {
             const appointmentClinicId = (existing as any).doctor?.clinicId || null;
             if (appointmentClinicId && appointmentClinicId !== clinicIdScope) {
@@ -174,7 +174,7 @@ export async function DELETE(
             );
         }
 
-        const clinicIdScope = authResult.user.clinicId || "clinic_1";
+        const clinicIdScope = authResult.user.clinicId;
         if (authResult.user.role !== "doctor") {
             const appointmentClinicId = (existing as any).doctor?.clinicId || null;
             if (appointmentClinicId && appointmentClinicId !== clinicIdScope) {

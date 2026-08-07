@@ -128,6 +128,7 @@ export async function PATCH(
         // Create audit log
         await db.auditLog.create({
             data: {
+                clinicId: authResult.user.clinicId,
                 userId: authResult.user.id,
                 action: "UPDATE",
                 entityType: "Patient",

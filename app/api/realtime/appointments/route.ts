@@ -14,6 +14,10 @@ export async function GET(request: NextRequest) {
     return authResult.response
   }
 
+  // Captured before the stream starts: the poller below runs on a timer,
+  // outside this request's async context.
+  const clinicId = authResult.user.clinicId
+
   const stream = new ReadableStream({
     start(controller) {
       controller.enqueue(encodeSse({ type: "connected", ok: true, at: new Date().toISOString() }))
@@ -21,7 +25,7 @@ export async function GET(request: NextRequest) {
 
       const poll = async () => {
         try {
-          const events = await fetchAppointmentRealtimeEvents(cursorIso, 200)
+          const events = await fetchAppointmentRealtimeEvents(clinicId, cursorIso, 200)
           if (events.length > 0) {
             events.forEach((event) => {
               controller.enqueue(encodeSse({ type: "appointment", ...event }))

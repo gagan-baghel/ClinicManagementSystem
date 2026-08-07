@@ -18,7 +18,7 @@ export async function POST(request: NextRequest, { params }: RouteContext) {
   }
 
   try {
-    const clinicId = authResult.user.clinicId || "clinic_1";
+    const clinicId = authResult.user.clinicId;
     const { id } = await params;
 
     const existing = await admissionService.getById(id, clinicId);

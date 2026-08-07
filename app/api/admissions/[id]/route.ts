@@ -14,7 +14,7 @@ export async function GET(request: NextRequest, { params }: RouteContext) {
   }
 
   try {
-    const clinicId = authResult.user.clinicId || "clinic_1";
+    const clinicId = authResult.user.clinicId;
     const { id } = await params;
     const admission = await admissionService.getById(id, clinicId);
 
@@ -47,7 +47,7 @@ export async function PATCH(request: NextRequest, { params }: RouteContext) {
   }
 
   try {
-    const clinicId = authResult.user.clinicId || "clinic_1";
+    const clinicId = authResult.user.clinicId;
     const { id } = await params;
     const data = validation.data;
 

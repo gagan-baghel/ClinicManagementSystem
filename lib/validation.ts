@@ -15,7 +15,8 @@ export const createUserSchema = z.object({
     .regex(/[0-9]/, "Password must contain at least one number"),
   name: z.string().trim().min(2, "Name must be at least 2 characters"),
   role: z.enum(["doctor", "receptionist"]),
-  clinicId: z.string().trim().optional(),
+  // No clinicId: the new user always inherits the caller's clinic. Accepting it
+  // here let an admin of one clinic create accounts inside another.
 });
 
 // Patient Validation Schemas

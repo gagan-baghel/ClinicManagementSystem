@@ -62,6 +62,7 @@ export async function POST(request: NextRequest) {
     if (created) {
       await db.auditLog.create({
         data: {
+          clinicId: authResult.user.clinicId,
           userId: authResult.user.id,
           action: "CREATE",
           entityType: "Bill",

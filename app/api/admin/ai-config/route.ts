@@ -11,7 +11,7 @@ export async function GET(request: NextRequest) {
   }
 
   try {
-    const clinicId = authResult.user.clinicId || "clinic_1";
+    const clinicId = authResult.user.clinicId;
     const config = await aiConfigService.getSummary(clinicId);
     return NextResponse.json(config);
   } catch (error) {
@@ -34,7 +34,7 @@ export async function PATCH(request: NextRequest) {
   }
 
   try {
-    const clinicId = authResult.user.clinicId || "clinic_1";
+    const clinicId = authResult.user.clinicId;
     const data = validation.data;
     const config = await aiConfigService.upsert({
       clinicId,

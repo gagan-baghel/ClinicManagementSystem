@@ -23,6 +23,16 @@ function getJwtKey() {
     return new TextEncoder().encode(secret);
 }
 
+/**
+ * Secure by default. Previously this read `COOKIE_SECURE === "true"`, so simply
+ * forgetting the variable in production shipped session cookies over plain
+ * HTTP. Now only an explicit COOKIE_SECURE=false — intended for local http
+ * development — turns the flag off.
+ */
+function useSecureCookies(): boolean {
+    return process.env.COOKIE_SECURE !== "false";
+}
+
 async function getJose() {
     return await import("jose");
 }
@@ -73,7 +83,7 @@ export async function updateSession(request: NextRequest) {
         value: await encrypt(parsed),
         httpOnly: true,
         expires,
-        secure: process.env.COOKIE_SECURE === "true",
+        secure: useSecureCookies(),
         sameSite: "strict",
     });
     return res;
@@ -88,12 +98,19 @@ export async function loginUser(user: SessionPayload["user"]) {
         expires,
         httpOnly: true,
         sameSite: "strict",
-        // Use COOKIE_SECURE env var instead of NODE_ENV for flexibility across staging/prod
-        secure: process.env.COOKIE_SECURE === "true",
+        secure: useSecureCookies(),
     });
 }
 
 export async function logoutUser() {
     const cookieStore = await cookies();
-    cookieStore.set("session", "", { expires: new Date(0) });
+    // Attributes must match the cookie that was set, or some browsers keep the
+    // original rather than replacing it.
+    cookieStore.set("session", "", {
+        expires: new Date(0),
+        httpOnly: true,
+        sameSite: "strict",
+        secure: useSecureCookies(),
+        path: "/",
+    });
 }

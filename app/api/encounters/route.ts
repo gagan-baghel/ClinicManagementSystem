@@ -149,6 +149,7 @@ export async function POST(request: NextRequest) {
             db.$transaction(async (tx) => {
                 const newEncounter = await tx.encounter.create({
                     data: {
+                        clinicId: authResult.user.clinicId,
                         appointmentId,
                         patientId,
                         doctorId: appointment.doctorId,
@@ -204,6 +205,7 @@ export async function POST(request: NextRequest) {
         try {
             await db.auditLog.create({
                 data: {
+                    clinicId: authResult.user.clinicId,
                     userId: authResult.user.id,
                     action: "CREATE",
                     entityType: "Encounter",

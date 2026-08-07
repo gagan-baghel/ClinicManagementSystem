@@ -1,4 +1,5 @@
 import db from "@/lib/db";
+import { currentClinicId } from "@/lib/tenant-context";
 import { AppError } from "@/lib/app-error";
 import { Service, Prisma } from "@prisma/client";
 
@@ -32,6 +33,7 @@ export const serviceService = {
     }): Promise<Service> => {
         return await db.service.create({
             data: {
+                clinicId: currentClinicId(),
                 name: data.name,
                 price: data.price,
                 active: data.active ?? true,

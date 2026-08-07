@@ -73,12 +73,14 @@ export async function POST(request: NextRequest) {
 
         const patient = await patientService.create({
             ...data,
+            clinicId: authResult.user.clinicId,
             phone: normalizedPhone,
         });
 
         // Create audit log (non-blocking — failure should not break the response)
         db.auditLog.create({
             data: {
+                clinicId: authResult.user.clinicId,
                 userId: authResult.user.id,
                 action: "CREATE",
                 entityType: "Patient",

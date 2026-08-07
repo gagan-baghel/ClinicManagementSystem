@@ -81,13 +81,27 @@ export async function PATCH(request: NextRequest, { params }: RouteContext) {
                 .filter((item: any) => item.description.length > 0 && Number.isFinite(item.amount) && item.amount > 0)
             : [];
 
-        const effectiveTax = tax !== undefined ? Number(tax) : Number(existingBill.tax || 0);
-        const effectiveDiscount = discount !== undefined ? Number(discount) : Number(existingBill.discount || 0);
-        if (!Number.isFinite(effectiveTax) || !Number.isFinite(effectiveDiscount)) {
-            return NextResponse.json(
-                { error: "Invalid tax or discount value" },
-                { status: 400 }
-            );
+        // Forward tax/discount ONLY when the caller actually sent them.
+        // Defaulting them to the bill's current values made every request look
+        // like a structural edit to billingService.update, which refuses those
+        // on a FINAL bill — so collecting the balance on a part-paid bill was
+        // impossible. "Not sent" has to stay distinguishable from "changed".
+        const structuralEdit: { tax?: number; discount?: number } = {};
+
+        if (tax !== undefined) {
+            const numericTax = Number(tax);
+            if (!Number.isFinite(numericTax) || numericTax < 0) {
+                return NextResponse.json({ error: "Invalid tax value" }, { status: 400 });
+            }
+            structuralEdit.tax = numericTax;
+        }
+
+        if (discount !== undefined) {
+            const numericDiscount = Number(discount);
+            if (!Number.isFinite(numericDiscount) || numericDiscount < 0) {
+                return NextResponse.json({ error: "Invalid discount value" }, { status: 400 });
+            }
+            structuralEdit.discount = numericDiscount;
         }
 
         const numericPaidAmount = Number(paidAmount);
@@ -95,8 +109,7 @@ export async function PATCH(request: NextRequest, { params }: RouteContext) {
         const updated = await billingService.update(id, {
             paidAmount: numericPaidAmount,
             paymentMethod,
-            tax: effectiveTax,
-            discount: effectiveDiscount,
+            ...structuralEdit,
             addItems: normalizedAddItems,
         });
 

@@ -1,14 +1,15 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
-import { rateLimiter } from '@/lib/rate-limit';
 
-// Rate limiting only for sensitive auth endpoints.
-// Business APIs are intentionally excluded to avoid blocking active sessions.
-const rateLimitConfig: Record<string, { limit: number; window: number }> = {
-    '/api/auth/login': { limit: 5, window: 60000 }, // 5 requests per minute
-    '/api/auth/register': { limit: 3, window: 60000 }, // 3 requests per minute
-    '/api/auth/makeadmin': { limit: 5, window: 60000 }, // 5 requests per minute
-};
+/**
+ * Rate limiting deliberately does NOT live here.
+ *
+ * Middleware runs on the edge runtime, where Prisma cannot open a database
+ * connection — so any limiter here has to be in-memory, which means it resets
+ * on every cold start and is not shared between instances. The sensitive auth
+ * endpoints enforce their own durable limits instead; see lib/rate-limit.ts and
+ * the login/register/makeadmin routes.
+ */
 
 /** Allowed CORS origins — update NEXT_PUBLIC_APP_URL in your env for production */
 function getAllowedOrigins(): string[] {
@@ -45,34 +46,6 @@ export async function middleware(request: NextRequest) {
             headers['Access-Control-Allow-Origin'] = origin;
         }
         return new NextResponse(null, { status: 200, headers });
-    }
-
-    // Get a stable client identifier for rate limiting
-    const ip = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim()
-        || request.headers.get('x-real-ip')
-        || request.headers.get('cf-connecting-ip')
-        || 'unknown';
-    const userAgent = request.headers.get('user-agent') || 'unknown-agent';
-
-    // Apply rate limiting only where explicitly configured.
-    const config = rateLimitConfig[pathname];
-    if (config) {
-        const identifier = ip === 'unknown'
-            ? `unknown:${userAgent}:${pathname}`
-            : `${ip}:${pathname}`;
-
-        if (rateLimiter.isRateLimited(identifier, config.limit, config.window)) {
-            return NextResponse.json(
-                { error: 'Too many requests. Please try again later.', requestId },
-                {
-                    status: 429,
-                    headers: {
-                        'Retry-After': '60',
-                        'x-request-id': requestId,
-                    },
-                }
-            );
-        }
     }
 
     // Create response
@@ -113,6 +86,7 @@ export const config = {
         '/',
         '/admin/login',
         '/makeadmin',
+        '/reset-password',
         '/dashboard/:path*',
         '/patients/:path*',
         '/add-patient/:path*',

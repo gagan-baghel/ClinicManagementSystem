@@ -1,5 +1,8 @@
 import { NextResponse } from "next/server";
-import { isAppError } from "@/lib/app-error";
+// Relative rather than "@/lib/..." so this module is loadable outside the
+// Next.js bundler — scripts/check-error-disclosure.ts imports it directly.
+import { isAppError } from "./app-error";
+import { logError, logWarn } from "./logger";
 
 type RouteErrorRule = {
     status: number;
@@ -69,6 +72,31 @@ function matchesRule(error: unknown, rule: RouteErrorRule) {
     return codeMatches && includeMatches;
 }
 
+/**
+ * Infrastructure failures whose text must never reach a client.
+ *
+ * Prisma phrases connection and validation failures as
+ * "Invalid `prisma.user.findUnique()` invocation: ..." and embeds the database
+ * host in the detail. The generic heuristics further down match on substrings
+ * like "Invalid", so without this guard those messages were echoed verbatim —
+ * leaking the connection target to any caller, including unauthenticated ones
+ * on the login and password-reset endpoints.
+ */
+function isInternalInfrastructureError(error: unknown): boolean {
+    const name = (error as { name?: string } | undefined)?.name ?? "";
+    if (name.startsWith("PrismaClient")) {
+        return true;
+    }
+
+    const message = getErrorMessage(error) ?? "";
+    return (
+        message.includes("Invalid `prisma.") ||
+        message.includes("Error in connector") ||
+        message.includes("Can't reach database server") ||
+        message.includes("DNS resolution")
+    );
+}
+
 function classifyKnownError(error: unknown): ClassifiedRouteError | null {
     if (isAppError(error)) {
         return {
@@ -79,6 +107,15 @@ function classifyKnownError(error: unknown): ClassifiedRouteError | null {
 
     const code = getErrorCode(error);
     const message = getErrorMessage(error);
+
+    // Mapped Prisma codes below carry no sensitive detail and stay useful, so
+    // this check comes after code extraction but before the text heuristics.
+    if (isInternalInfrastructureError(error) && !code?.startsWith("P2")) {
+        return {
+            status: 503,
+            message: "Service temporarily unavailable. Please try again shortly.",
+        };
+    }
 
     if (code === "P2028") {
         return {
@@ -160,12 +197,18 @@ function classifyKnownError(error: unknown): ClassifiedRouteError | null {
 }
 
 function logRouteError(context: string, error: unknown, classified: ClassifiedRouteError) {
+    // 5xx means we broke; 4xx means the caller did. Only the former is an
+    // error-level event worth alerting on.
     if (classified.status >= 500) {
-        console.error(`${context}:`, error);
+        logError("route.error", error, { context, status: classified.status });
         return;
     }
 
-    console.warn(`${context}: ${classified.message}`);
+    logWarn("route.rejected", {
+        context,
+        status: classified.status,
+        reason: classified.message,
+    });
 }
 
 export function respondToRouteError(error: unknown, options: RouteErrorOptions) {

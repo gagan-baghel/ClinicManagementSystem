@@ -1,5 +1,6 @@
 import db from "@/lib/db";
 import type { Prisma } from "@prisma/client";
+import { currentClinicId, withoutTenantScope } from "@/lib/tenant-context";
 
 type AppointmentRealtimeAction = "created" | "updated" | "deleted"
 
@@ -47,20 +48,33 @@ export function subscribeAppointments(listener: AppointmentListener) {
   }
 }
 
-export async function fetchAppointmentRealtimeEvents(sinceIso: string, limit: number = 100): Promise<AppointmentRealtimeEvent[]> {
+/**
+ * clinicId is passed explicitly rather than read from the ambient tenant
+ * context: the SSE route polls this from a setInterval callback that outlives
+ * the request, and a security boundary should not depend on async-context
+ * propagation through timers.
+ */
+export async function fetchAppointmentRealtimeEvents(
+  clinicId: string,
+  sinceIso: string,
+  limit: number = 100
+): Promise<AppointmentRealtimeEvent[]> {
   const since = new Date(sinceIso)
   if (Number.isNaN(since.getTime())) {
     return []
   }
 
-  const rows = await db.realtimeEvent.findMany({
-    where: {
-      channel: "appointments",
-      createdAt: { gt: since },
-    },
-    orderBy: { createdAt: "asc" },
-    take: limit,
-  })
+  const rows = await withoutTenantScope(() =>
+    db.realtimeEvent.findMany({
+      where: {
+        clinicId,
+        channel: "appointments",
+        createdAt: { gt: since },
+      },
+      orderBy: { createdAt: "asc" },
+      take: limit,
+    })
+  )
 
   return rows
     .map((row) => row.payload as unknown)
@@ -78,6 +92,7 @@ export function publishAppointmentRealtimeEvent(action: AppointmentRealtimeActio
   void db.realtimeEvent
     .create({
       data: {
+        clinicId: currentClinicId(),
         channel: "appointments",
         payload: event as unknown as Prisma.InputJsonValue,
       },

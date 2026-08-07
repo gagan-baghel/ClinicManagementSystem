@@ -3,6 +3,8 @@ import * as bcrypt from 'bcryptjs'
 
 const prisma = new PrismaClient()
 
+const CLINIC_ID = 'clinic_1'
+
 async function main() {
     console.log('Seeding database...')
 
@@ -82,6 +84,7 @@ async function main() {
     console.log('Creating patients...')
     const patient1 = await prisma.patient.create({
         data: {
+            clinicId: CLINIC_ID,
             name: "John Doe",
             age: 45,
             gender: "Male",
@@ -101,6 +104,7 @@ async function main() {
 
     const patient2 = await prisma.patient.create({
         data: {
+            clinicId: CLINIC_ID,
             name: "Jane Smith",
             age: 32,
             gender: "Female",
@@ -120,6 +124,7 @@ async function main() {
 
     const patient3 = await prisma.patient.create({
         data: {
+            clinicId: CLINIC_ID,
             name: "Michael Brown",
             age: 28,
             gender: "Male",
@@ -138,12 +143,12 @@ async function main() {
     console.log('Creating services...')
     await prisma.service.createMany({
         data: [
-            { name: "General Consultation", price: 500, active: true },
-            { name: "Follow-up Visit", price: 300, active: true },
-            { name: "General Checkup", price: 400, active: true },
-            { name: "Blood Test", price: 800, active: true },
-            { name: "X-Ray", price: 1500, active: true },
-            { name: "ECG", price: 600, active: true },
+            { clinicId: CLINIC_ID, name: "General Consultation", price: 500, active: true },
+            { clinicId: CLINIC_ID, name: "Follow-up Visit", price: 300, active: true },
+            { clinicId: CLINIC_ID, name: "General Checkup", price: 400, active: true },
+            { clinicId: CLINIC_ID, name: "Blood Test", price: 800, active: true },
+            { clinicId: CLINIC_ID, name: "X-Ray", price: 1500, active: true },
+            { clinicId: CLINIC_ID, name: "ECG", price: 600, active: true },
         ]
     })
 
@@ -154,6 +159,7 @@ async function main() {
 
     const appointment1 = await prisma.appointment.create({
         data: {
+            clinicId: CLINIC_ID,
             date: today,
             time: "09:00 AM",
             status: "Completed",
@@ -169,6 +175,7 @@ async function main() {
 
     const appointment2 = await prisma.appointment.create({
         data: {
+            clinicId: CLINIC_ID,
             date: today,
             time: "10:30 AM",
             status: "InQueue",
@@ -183,6 +190,7 @@ async function main() {
 
     const appointment3 = await prisma.appointment.create({
         data: {
+            clinicId: CLINIC_ID,
             date: new Date(today.getTime() + 24 * 60 * 60 * 1000), // Tomorrow
             time: "02:00 PM",
             status: "Scheduled",
@@ -200,6 +208,7 @@ async function main() {
     console.log('Creating encounters...')
     const encounter1 = await prisma.encounter.create({
         data: {
+            clinicId: CLINIC_ID,
             encounterDate: new Date(today.getTime() + 8.5 * 60 * 60 * 1000),
             chiefComplaint: "Annual physical examination",
             vitalSigns: {
@@ -225,6 +234,7 @@ async function main() {
     console.log('Creating prescriptions...')
     const prescription1 = await prisma.prescription.create({
         data: {
+            clinicId: CLINIC_ID,
             diagnosis: "Healthy - no significant findings",
             instructions: "Maintain healthy lifestyle. Take multivitamin daily.",
             pharmacyNotes: "Generic brands acceptable",
@@ -317,6 +327,7 @@ async function main() {
     console.log('Creating bills...')
     const bill1 = await prisma.bill.create({
         data: {
+            clinicId: CLINIC_ID,
             subtotal: 500,
             tax: 90, // 18% GST
             discount: 50,
@@ -341,6 +352,7 @@ async function main() {
 
     const bill2 = await prisma.bill.create({
         data: {
+            clinicId: CLINIC_ID,
             subtotal: 1300,
             tax: 234, // 18% GST
             discount: 0,
@@ -372,6 +384,7 @@ async function main() {
     await prisma.auditLog.createMany({
         data: [
             {
+                clinicId: CLINIC_ID,
                 userId: doctor.id,
                 action: "LOGIN",
                 entityType: "User",
@@ -381,6 +394,7 @@ async function main() {
                 createdAt: new Date(today.getTime() + 8 * 60 * 60 * 1000)
             },
             {
+                clinicId: CLINIC_ID,
                 userId: doctor.id,
                 action: "CREATE",
                 entityType: "Encounter",
@@ -396,6 +410,7 @@ async function main() {
                 createdAt: new Date(today.getTime() + 8.5 * 60 * 60 * 1000)
             },
             {
+                clinicId: CLINIC_ID,
                 userId: doctor.id,
                 action: "CREATE",
                 entityType: "Prescription",
@@ -411,6 +426,7 @@ async function main() {
                 createdAt: new Date(today.getTime() + 9 * 60 * 60 * 1000)
             },
             {
+                clinicId: CLINIC_ID,
                 userId: receptionist.id,
                 action: "CREATE",
                 entityType: "Bill",

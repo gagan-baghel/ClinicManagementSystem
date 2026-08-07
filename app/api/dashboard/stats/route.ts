@@ -54,7 +54,7 @@ export async function GET(request: NextRequest) {
 
     try {
         const userRole = authResult.user.role;
-        const clinicId = authResult.user.clinicId || "clinic_1";
+        const clinicId = authResult.user.clinicId;
         const cacheKey = `${clinicId}:${authResult.user.id}:${userRole}`;
         const stats = await withMemoryResponseCache(
             dashboardResponseCache,

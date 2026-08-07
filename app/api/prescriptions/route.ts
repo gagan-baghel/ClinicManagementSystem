@@ -159,6 +159,7 @@ export async function POST(request: NextRequest) {
                 } else {
                     const createdEncounter = await tx.encounter.create({
                         data: {
+                            clinicId: authResult.user.clinicId,
                             appointmentId: resolvedAppointmentId,
                             patientId,
                             doctorId: doctorIdForWrite,
@@ -186,6 +187,7 @@ export async function POST(request: NextRequest) {
 
             const createdPrescription = await tx.prescription.create({
                 data: {
+                    clinicId: authResult.user.clinicId,
                     encounterId: resolvedEncounterId,
                     doctorId: doctorIdForWrite,
                     patientId,
@@ -249,6 +251,7 @@ export async function POST(request: NextRequest) {
 
         await db.auditLog.create({
             data: {
+                clinicId: authResult.user.clinicId,
                 userId: authResult.user.id,
                 action: "CREATE",
                 entityType: "Prescription",

@@ -4,7 +4,7 @@ import { useState } from "react"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
-import { MoreHorizontal, UserCheck, UserX } from "lucide-react"
+import { MoreHorizontal, UserCheck, UserX, KeyRound } from "lucide-react"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { UserStatusBadge } from "./user-status-badge"
 import { useToast } from "@/hooks/use-toast"
@@ -30,6 +30,39 @@ export function UserList({ users, onUserUpdated }: UserListProps) {
     const [loading, setLoading] = useState<string | null>(null)
     const { toast } = useToast()
     const { user: currentUser } = useAuth()
+
+    // No mail transport is configured, so the admin copies the link and passes
+    // it to the staff member directly.
+    const issuePasswordReset = async (userId: string, userName: string) => {
+        setLoading(userId)
+        try {
+            const response = await fetch(`/api/users/${userId}/reset-password`, {
+                method: "POST",
+            })
+            const data = await response.json()
+
+            if (!response.ok) {
+                throw new Error(data.error || "Failed to create reset link")
+            }
+
+            await navigator.clipboard.writeText(data.resetUrl).catch(() => {
+                // Clipboard can be blocked; the link is still shown in the toast.
+            })
+
+            toast({
+                title: `Reset link created for ${userName}`,
+                description: `Copied to clipboard. Valid for 1 hour, single use. ${data.resetUrl}`,
+            })
+        } catch (error: any) {
+            toast({
+                title: "Error",
+                description: error.message || "Failed to create reset link",
+                variant: "destructive",
+            })
+        } finally {
+            setLoading(null)
+        }
+    }
 
     const toggleUserStatus = async (userId: string, currentStatus: boolean) => {
         if (currentUser?.id === userId && currentStatus) {
@@ -186,6 +219,14 @@ export function UserList({ users, onUserUpdated }: UserListProps) {
                                                     <DropdownMenuSeparator />
                                                 </>
                                             )}
+                                            <DropdownMenuItem
+                                                onClick={() => issuePasswordReset(user.id, user.name)}
+                                                disabled={loading === user.id || !user.isActive}
+                                            >
+                                                <KeyRound className="mr-2 h-4 w-4" />
+                                                Create password reset link
+                                            </DropdownMenuItem>
+                                            <DropdownMenuSeparator />
                                             <DropdownMenuItem
                                                 onClick={() => toggleUserStatus(user.id, user.isActive)}
                                                 disabled={loading === user.id}

@@ -13,7 +13,7 @@ export async function GET(request: NextRequest) {
 
   try {
     const { searchParams } = new URL(request.url);
-    const clinicId = authResult.user.clinicId || "clinic_1";
+    const clinicId = authResult.user.clinicId;
     const search = searchParams.get("search") || undefined;
     const status = searchParams.get("status") || "all";
     const severity = searchParams.get("severity") || "all";
@@ -53,7 +53,7 @@ export async function POST(request: NextRequest) {
   }
 
   try {
-    const clinicId = authResult.user.clinicId || "clinic_1";
+    const clinicId = authResult.user.clinicId;
     const data = validation.data;
 
     const doctor = await db.user.findFirst({

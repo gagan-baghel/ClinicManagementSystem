@@ -275,7 +275,35 @@ Defined in [`package.json`](./package.json):
 | `npm run build` | `next build` | Create production build |
 | `npm run start` | `next start` | Run production server |
 | `npm run lint` | `next lint` | Run linting |
+| `npm run typecheck` | `tsc --noEmit` | Type-check without emitting |
+| `npm run check` | tenancy + error checks | **Release gate.** Runs both self-checks below |
+| `npm run check:tenancy` | `scripts/check-tenant-scope.ts` | Proves clinic isolation rules hold. No database needed |
+| `npm run check:errors` | `scripts/check-error-disclosure.ts` | Proves API errors do not leak internal detail. No database needed |
+| `npm run check:api` | `scripts/check-api-isolation.ts` | Integration check against a **running** app: cross-tenant access and the billing path |
+| `npm run e2e` | `scripts/e2e-smoke.ts` | **Launch gate.** Walks the whole clinic journey over HTTP against a **running** app |
+| `npm run db:backfill` | `prisma/backfill-clinic-id.ts` | One-shot `clinicId` backfill for pre-multi-tenant databases |
 | `npm run clean` | `rm -rf .next .next-dev` | Remove Next.js build artifacts |
+
+`check:tenancy` and `check:errors` need no database and run in CI on every push.
+`check:api` needs the app running and a reachable database:
+
+```bash
+npm run dev      # terminal 1
+npm run check:api # terminal 2
+```
+
+`npm run e2e` is the end-to-end smoke test. It signs in as all three roles and
+walks the real journey — register a patient, book, queue, consult, prescribe,
+complete, raise the bill, take a part payment, settle the balance — asserting
+the RBAC and money rules along the way. Point it at any environment:
+
+```bash
+BASE_URL=http://localhost:3000 npm run e2e
+```
+
+It expects the seeded accounts from `prisma/seed.ts`, creates its own patient
+with a unique phone, and is safe to re-run (it waits out the login throttle
+rather than asking for it to be relaxed).
 
 ## Application Routes
 
@@ -283,6 +311,7 @@ Defined in [`package.json`](./package.json):
 
 - `/` login page
 - `/makeadmin` first-admin bootstrap page
+- `/reset-password` password reset (reached via an admin-issued link)
 
 ### Dashboard Pages
 
@@ -422,29 +451,108 @@ Appointments are updated through a combination of:
 
 This supports queue refreshes and status updates without relying only on manual reloads.
 
+## Multi-Tenancy
+
+Every record that belongs to a clinic carries a `clinicId`, and isolation is
+enforced centrally rather than per query:
+
+- `requireAuth` (lib/rbac.ts) resolves the caller's clinic and binds it to the
+  request via `AsyncLocalStorage` (lib/tenant-context.ts).
+- A Prisma client extension (lib/db.ts) injects `clinicId` into the `where` of
+  every read, update and delete on a tenant model, and stamps it onto every
+  create. Routes cannot forget to scope a query.
+- It fails closed: touching a tenant model with no clinic in scope throws
+  rather than returning unscoped rows.
+- Genuinely cross-tenant work (login by email, admin bootstrap) must opt out
+  explicitly with `withoutTenantScope()`.
+
+`npm run check` proves these rules hold and is a release gate.
+
+Two limits worth knowing: a user belongs to exactly one clinic, and there is no
+platform-level super-admin that can see across clinics.
+
+## Upgrading an Existing Database (breaking)
+
+`clinicId` is a required field, so **documents written before multi-tenancy will
+fail to read until they are backfilled**. On an existing deployment, run this
+once before starting the new build:
+
+```bash
+npm run db:backfill -- --dry-run     # report what would change
+npm run db:backfill                  # apply; defaults to clinic_1
+CLINIC_ID=acme npm run db:backfill   # or name the clinic explicitly
+```
+
+The script is idempotent and only touches documents with no `clinicId`. It also
+drops the old global unique index on `patients.phone` — that constraint is now
+per clinic (`@@unique([clinicId, phone])`), so two clinics can each register the
+same phone number. Run `npx prisma db push` afterwards to create the new index.
+
 ## Deployment Notes
 
 Before deploying:
 
-1. Set production values for `DATABASE_URL`, `JWT_SECRET_KEY`, `COOKIE_SECURE`, and `NEXT_PUBLIC_APP_URL`.
+1. Set production values for `DATABASE_URL`, `JWT_SECRET_KEY`, and `NEXT_PUBLIC_APP_URL`.
 2. Run `npx prisma generate`.
 3. Run `npx prisma db push` against the target database.
-4. Build the app with `npm run build`.
-5. Start it with `npm run start`.
+4. **Existing databases only:** run `npm run db:backfill` (see above).
+5. Run `npm run check` — tenant isolation and error-disclosure gates.
+6. Build the app with `npm run build`.
+7. Start it with `npm run start`.
+8. Run `BASE_URL=<deployed-url> npm run e2e` against the running deployment.
+   This is the last gate: it proves the whole reception → consultation →
+   billing path actually works in that environment, not just that it compiled.
 
 Recommended production checks:
 
-- Use HTTPS and `COOKIE_SECURE=true`
+- Serve over HTTPS. Session cookies are `Secure` by **default**; `COOKIE_SECURE=false`
+  exists only for local http development and must never be set in production.
 - Rotate bootstrap and JWT secrets
 - Restrict MongoDB network access
 - Seed only in non-production or controlled environments
 - Verify CORS origin matches the deployed app URL
 
+### Test-credential autofill
+
+The login page shows an autofill panel for the seeded E2E accounts. It is gated
+on `NODE_ENV !== "production"`, and the credentials sit *inside* that conditional
+so the bundler drops them entirely from a production build — a render-only guard
+would still have shipped the passwords in the JS bundle. To confirm after a
+build:
+
+```bash
+grep -r "AdminE2E123" .next/static .next/server   # must return nothing
+```
+
+### Rate limiting
+
+Auth endpoints are throttled using a MongoDB-backed counter
+(`RateLimitCounter`), so limits survive serverless cold starts and are shared
+across instances. This runs in the API routes, not middleware: middleware
+executes on the edge runtime, where Prisma cannot connect. Login is limited per
+IP *and* per email address. If the database is unreachable the limiter fails
+open and logs `ratelimit.unavailable` rather than locking everyone out.
+
+### Password reset
+
+No mail transport is configured, so reset is admin-initiated: **Users → ⋯ →
+Create password reset link** produces a single-use link (valid one hour) for the
+admin to hand to the staff member. Only the SHA-256 hash of the token is stored.
+Completing a reset sets `passwordChangedAt`, which invalidates every session
+issued earlier — so a reset evicts an attacker who already holds a cookie.
+
+Adding self-service "forgot password" needs only a mailer plus a route that
+looks the user up by email; the token machinery already exists in
+lib/password-reset.ts.
+
 ## Known Constraints
 
 These are current implementation constraints, not README omissions:
 
-- The codebase is partly in transition from older client-side auth assumptions to server-enforced auth; both middleware and `AuthContext` are active.
+- Page routes are still gated client-side through `AuthContext`; the API is the real enforcement boundary. A direct URL may flash UI before redirecting, but no data is served without a valid session.
+- A user belongs to exactly one clinic, and there is no cross-clinic super-admin role.
+- There is no subscription, licensing, or tenant self-provisioning layer — clinics are created by an operator running the admin bootstrap.
+- Healthcare compliance (DPDP/HIPAA posture, retention policy, patient data export, documented backup and restore) is **not** addressed in the codebase and must be handled before selling into regulated use.
 - Doctors can open the billing route, but billing write actions are still blocked by API permissions.
 - Admins can access prescriptions directly, but the admin sidebar does not expose that route.
 - The add-patient UI captures more fields than are fully persisted end-to-end in all flows.

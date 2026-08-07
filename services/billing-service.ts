@@ -1,4 +1,5 @@
-import db from "@/lib/db";
+import db, { type DbExecutor } from "@/lib/db";
+import { currentClinicId } from "@/lib/tenant-context";
 import { AppError } from "@/lib/app-error";
 import { Bill, Prisma } from "@prisma/client";
 import { PaymentMethod, isPaymentMethod } from "@/lib/india";
@@ -17,7 +18,6 @@ interface BillFilter {
 
 type BillStatus = "DRAFT" | "FINAL" | "VOID";
 type PaymentStatus = "UNPAID" | "PARTIAL" | "PAID" | "REFUNDED";
-type DbExecutor = Prisma.TransactionClient | typeof db;
 
 const ACTIVE_BILL_CONFLICT_MESSAGE = "An active bill already exists for this encounter";
 
@@ -163,6 +163,7 @@ export const billingService = {
                 const item = await buildDraftBillLineItem(tx, data.appointmentType);
                 const bill = await tx.bill.create({
                     data: {
+                        clinicId: currentClinicId(),
                         patientId: data.patientId,
                         encounterId: data.encounterId,
                         subtotal: item.amount,
@@ -299,6 +300,7 @@ export const billingService = {
 
             return tx.bill.create({
                 data: {
+                    clinicId: currentClinicId(),
                     patientId: data.patientId,
                     encounterId,
                     subtotal,
@@ -420,10 +422,21 @@ export const billingService = {
                 }))
                 .filter((item) => item.description.length > 0 && Number.isFinite(item.amount) && item.amount > 0);
 
-            const hasStructuralEdit =
-                addItems.length > 0 ||
-                data.tax !== undefined ||
-                data.discount !== undefined;
+            // A structural edit means the caller is actually *changing* the bill,
+            // not merely echoing back what is already stored. The collect-payment
+            // dialog always submits the current tax and discount alongside the
+            // payment, so testing presence alone made every FINAL bill
+            // uncollectable — a patient who paid a deposit could never pay the
+            // balance. Compare by value instead, in paise-sized steps.
+            const CURRENCY_EPSILON = 0.01;
+            const changesTax =
+                data.tax !== undefined &&
+                Math.abs(Number(data.tax) - Number(existing.tax || 0)) > CURRENCY_EPSILON;
+            const changesDiscount =
+                data.discount !== undefined &&
+                Math.abs(Number(data.discount) - Number(existing.discount || 0)) > CURRENCY_EPSILON;
+
+            const hasStructuralEdit = addItems.length > 0 || changesTax || changesDiscount;
 
             if (existingBillStatus === "FINAL" && hasStructuralEdit) {
                 throw new AppError("Final bill cannot be edited. Void and reissue instead.", 400, "FINAL_BILL_EDIT_FORBIDDEN");

@@ -1,88 +1,91 @@
+import db from "@/lib/db";
+import { logWarn } from "@/lib/logger";
+
 /**
- * Rate limiting utility using in-memory store.
+ * Database-backed rate limiting.
  *
- * NOTE FOR PRODUCTION: This in-memory limiter resets on every serverless cold
- * start (Vercel, AWS Lambda, etc.). For persistent rate limiting across
- * instances, replace with a Redis-backed solution such as @upstash/ratelimit.
- * See: https://github.com/upstash/ratelimit
+ * The previous implementation used an in-memory Map, which reset on every
+ * serverless cold start and was per-instance — so the login brute-force limit
+ * was effectively unenforced in production. Counters now live in MongoDB and
+ * are shared across every instance.
+ *
+ * This lives in the Node runtime (API routes), not middleware: middleware runs
+ * on the edge, where Prisma cannot connect.
  */
 
-interface RateLimitEntry {
-    count: number;
-    resetAt: number;
-}
+export type RateLimitResult = {
+    limited: boolean;
+    remaining: number;
+    retryAfterSeconds: number;
+};
 
-class RateLimiter {
-    private store: Map<string, RateLimitEntry> = new Map();
-    private cleanupTimer: ReturnType<typeof setInterval> | null = null;
+/**
+ * Consume one unit against `key`.
+ *
+ * ponytail: read-then-write rather than a single atomic op, so two requests
+ * landing in the same millisecond can both read the pre-increment count and one
+ * extra request slips through a burst. That is an acceptable ceiling for
+ * throttling login attempts — the window still holds overall. If you ever need
+ * exactness, move to a findAndModify with $inc or a Redis INCR.
+ */
+export async function consumeRateLimit(
+    key: string,
+    limit: number,
+    windowMs: number
+): Promise<RateLimitResult> {
+    const now = new Date();
+    const resetAt = new Date(now.getTime() + windowMs);
 
-    constructor() {
-        // Only schedule cleanup in a Node.js server environment (not in browser bundles)
-        if (typeof window === "undefined" && typeof setInterval !== "undefined") {
-            this.cleanupTimer = setInterval(() => this.cleanup(), 5 * 60 * 1000);
-            // Allow the process to exit even if this interval is still active
-            if (this.cleanupTimer && typeof this.cleanupTimer === "object" && "unref" in this.cleanupTimer) {
-                (this.cleanupTimer as NodeJS.Timeout).unref();
-            }
+    try {
+        const existing = await db.rateLimitCounter.findUnique({ where: { key } });
+
+        // No counter yet, or the previous window has expired — start fresh.
+        if (!existing || existing.resetAt <= now) {
+            await db.rateLimitCounter.upsert({
+                where: { key },
+                create: { key, count: 1, resetAt },
+                update: { count: 1, resetAt },
+            });
+            return { limited: false, remaining: limit - 1, retryAfterSeconds: 0 };
         }
-    }
 
-    /**
-     * Check if a request should be rate limited.
-     * @param identifier - Unique key (IP address, user ID, etc.)
-     * @param limit - Maximum requests allowed in the window
-     * @param windowMs - Window size in milliseconds
-     * @returns true if rate limit exceeded, false otherwise
-     */
-    isRateLimited(identifier: string, limit = 100, windowMs = 60_000): boolean {
-        const now = Date.now();
-        const entry = this.store.get(identifier);
+        const retryAfterSeconds = Math.max(
+            1,
+            Math.ceil((existing.resetAt.getTime() - now.getTime()) / 1000)
+        );
 
-        if (!entry || now > entry.resetAt) {
-            this.store.set(identifier, { count: 1, resetAt: now + windowMs });
-            return false;
+        if (existing.count >= limit) {
+            return { limited: true, remaining: 0, retryAfterSeconds };
         }
 
-        entry.count++;
-        return entry.count > limit;
-    }
+        const updated = await db.rateLimitCounter.update({
+            where: { key },
+            data: { count: { increment: 1 } },
+        });
 
-    /**
-     * Get remaining allowed requests for an identifier.
-     */
-    getRemaining(identifier: string, limit = 100): number {
-        const entry = this.store.get(identifier);
-        if (!entry || Date.now() > entry.resetAt) return limit;
-        return Math.max(0, limit - entry.count);
-    }
-
-    /**
-     * Reset rate limit for an identifier.
-     */
-    reset(identifier: string): void {
-        this.store.delete(identifier);
-    }
-
-    /**
-     * Remove all expired entries to prevent unbounded memory growth.
-     */
-    cleanup(): void {
-        const now = Date.now();
-        for (const [key, entry] of this.store.entries()) {
-            if (now > entry.resetAt) this.store.delete(key);
-        }
-    }
-
-    /**
-     * Destroy the cleanup interval (useful in tests).
-     */
-    destroy(): void {
-        if (this.cleanupTimer !== null) {
-            clearInterval(this.cleanupTimer);
-            this.cleanupTimer = null;
-        }
+        return {
+            limited: updated.count > limit,
+            remaining: Math.max(0, limit - updated.count),
+            retryAfterSeconds,
+        };
+    } catch (error) {
+        // Fail open. A database blip must not lock every user out of login;
+        // the event is logged so a sustained failure is visible.
+        logWarn("ratelimit.unavailable", {
+            key,
+            error: error instanceof Error ? error.message : String(error),
+        });
+        return { limited: false, remaining: limit, retryAfterSeconds: 0 };
     }
 }
 
-// Singleton instance
-export const rateLimiter = new RateLimiter();
+/**
+ * Delete expired counters. Call from a cron/scheduled job if the collection
+ * grows; nothing depends on it for correctness since expiry is checked on read.
+ */
+export async function pruneRateLimitCounters(): Promise<number> {
+    const { count } = await db.rateLimitCounter.deleteMany({
+        where: { resetAt: { lte: new Date() } },
+    });
+    return count;
+}

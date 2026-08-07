@@ -1,0 +1,39 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      # postinstall runs `prisma generate`, which needs the schema but not a
+      # reachable database.
+      - name: Install dependencies
+        run: npm ci
+
+      # Runs before build: these are the "do not deploy" gates, and they need
+      # no database, so failing fast here is cheap.
+      - name: Security self-checks (tenant isolation, error disclosure)
+        run: npm run check
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Build
+        run: npm run build
+        env:
+          # Build-time only. No queries run during the build, but the Prisma
+          # client refuses to initialise without a syntactically valid URL.
+          DATABASE_URL: mongodb://localhost:27017/build-placeholder
+          JWT_SECRET_KEY: ci-build-placeholder-secret-not-used-at-runtime

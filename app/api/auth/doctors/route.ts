@@ -15,7 +15,7 @@ export async function GET(request: NextRequest) {
     }
 
     try {
-        const clinicIdScope = authResult.user.clinicId || "clinic_1";
+        const clinicIdScope = authResult.user.clinicId;
         const doctors = await withMemoryResponseCache(
             doctorDirectoryResponseCache,
             clinicIdScope,

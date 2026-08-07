@@ -16,7 +16,7 @@ export async function POST(request: NextRequest) {
   }
 
   try {
-    const clinicId = authResult.user.clinicId || "clinic_1";
+    const clinicId = authResult.user.clinicId;
     const insight = await clinicalAiService.generatePatientInsights({
       clinicId,
       patientId: validation.data.patientId,

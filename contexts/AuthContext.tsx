@@ -173,7 +173,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         const isPublicRoute =
             pathname === "/" ||
             pathname === "/makeadmin" ||
-            pathname === "/admin/login";
+            pathname === "/admin/login" ||
+            // Reset links are followed by users who cannot sign in — by
+            // definition they arrive unauthenticated.
+            pathname === "/reset-password";
         const isAuthRoute = pathname === "/"; // Login page
 
         if (!user && !isPublicRoute) {
@@ -184,6 +187,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (user) {
             if (isAuthRoute) {
                 router.push("/dashboard");
+                return;
+            }
+
+            // A signed-in user following a reset link should still be able to
+            // set a new password rather than be bounced to the dashboard.
+            if (pathname === "/reset-password") {
                 return;
             }
 

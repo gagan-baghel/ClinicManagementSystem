@@ -1,5 +1,6 @@
 import db from "@/lib/db";
 import { Patient, Prisma } from "@prisma/client";
+import { currentClinicId } from "@/lib/tenant-context";
 
 interface PaginationOptions {
     page?: number;
@@ -94,6 +95,7 @@ export const patientService = {
      */
     create: async (data: Prisma.PatientCreateInput): Promise<Patient> => {
         const normalizedData: Prisma.PatientCreateInput = {
+            clinicId: currentClinicId(),
             name: data.name,
             age: data.age,
             gender: data.gender,
