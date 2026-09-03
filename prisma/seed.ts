@@ -5,7 +5,36 @@ const prisma = new PrismaClient()
 
 const CLINIC_ID = 'clinic_1'
 
+/**
+ * This script wipes every table before reseeding, and creates staff logins.
+ * Running it against a production database would destroy live clinic data and
+ * leave known-password admin accounts on a public deployment, so it refuses to
+ * run there. Set ALLOW_DESTRUCTIVE_SEED=yes only for a deliberate reset.
+ */
+function assertNotProduction() {
+    const isProd =
+        process.env.NODE_ENV === 'production' ||
+        process.env.VERCEL_ENV === 'production'
+    if (isProd && process.env.ALLOW_DESTRUCTIVE_SEED !== 'yes') {
+        throw new Error(
+            'Refusing to seed: this deletes all data and creates staff accounts. ' +
+            'Set ALLOW_DESTRUCTIVE_SEED=yes to override.'
+        )
+    }
+}
+
+/**
+ * Seed passwords come from the environment. The fallbacks are for local
+ * development only - the production guard above stops them ever reaching a
+ * deployed database.
+ */
+function seedPassword(envVar: string, devDefault: string): string {
+    return process.env[envVar] || devDefault
+}
+
 async function main() {
+    assertNotProduction()
+
     console.log('Seeding database...')
 
     // Clean up existing data
@@ -25,9 +54,9 @@ async function main() {
     await prisma.user.deleteMany()
 
     // Hash passwords
-    const adminPassword = await bcrypt.hash('Admin@123', 10)
-    const doctorPassword = await bcrypt.hash('Doctor@123', 10)
-    const receptionistPassword = await bcrypt.hash('Reception@123', 10)
+    const adminPassword = await bcrypt.hash(seedPassword('SEED_ADMIN_PASSWORD', 'Admin@123'), 10)
+    const doctorPassword = await bcrypt.hash(seedPassword('SEED_DOCTOR_PASSWORD', 'Doctor@123'), 10)
+    const receptionistPassword = await bcrypt.hash(seedPassword('SEED_RECEPTIONIST_PASSWORD', 'Reception@123'), 10)
 
     // Create Users
     console.log('Creating users...')
