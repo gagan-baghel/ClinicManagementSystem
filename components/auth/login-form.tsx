@@ -38,38 +38,6 @@ const STAFF_ROLE_COPY: Record<StaffRole, { label: string; summary: string; helpe
   },
 }
 
-/**
- * Development-only convenience.
- *
- * NODE_ENV is inlined at build time, so in a production build this is a literal
- * `false` and the bundler drops both the panel below and these credentials.
- * Without the guard the seeded passwords shipped in the public login page —
- * one-click admin access for anyone who loaded it.
- */
-const SHOW_TEST_AUTOFILL = process.env.NODE_ENV !== "production"
-
-// The credentials live *inside* the conditional, not merely behind a render
-// guard. NODE_ENV is inlined at build time, so in production this is
-// `false ? {...} : null` and the bundler drops the object entirely. Guarding
-// only the JSX was not enough: the passwords still shipped in the JS bundle
-// where anyone could read them from devtools.
-const TEST_CREDENTIALS = SHOW_TEST_AUTOFILL
-  ? ({
-      admin: {
-        email: "admin.e2e@mediflow.local",
-        password: "AdminE2E123",
-      },
-      doctor: {
-        email: "doctor.e2e@mediflow.local",
-        password: "DoctorE2E123",
-      },
-      receptionist: {
-        email: "reception.e2e@mediflow.local",
-        password: "ReceptionE2E123",
-      },
-    } as const)
-  : null
-
 export function LoginForm({
   onLogin,
   mode = "staff",
@@ -86,16 +54,6 @@ export function LoginForm({
 
   const selectRole = (role: StaffRole) => {
     setSelectedRole(role)
-    setError("")
-  }
-
-  const autofillCredentials = (role: "admin" | StaffRole) => {
-    if (!TEST_CREDENTIALS) return
-    if (role !== "admin") {
-      setSelectedRole(role)
-    }
-    setEmail(TEST_CREDENTIALS[role].email)
-    setPassword(TEST_CREDENTIALS[role].password)
     setError("")
   }
 
@@ -216,37 +174,6 @@ export function LoginForm({
             ) : null}
 
             <form onSubmit={handleSubmit} className="space-y-5" noValidate>
-              {SHOW_TEST_AUTOFILL ? (
-                <div className="space-y-2">
-                  <div className="rounded-xl border border-dashed border-primary/25 bg-primary/5 px-3 py-3 text-xs dark:border-blue-400/30 dark:bg-blue-500/10">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div>
-                        <p className="font-semibold text-primary dark:text-blue-100">Local test autofill</p>
-                        <p className="mt-1 text-muted-foreground">
-                          Use these buttons to fill the E2E credentials created in your local database.
-                        </p>
-                      </div>
-                      <div className="flex flex-wrap gap-2">
-                        {mode === "admin" ? (
-                          <Button type="button" variant="outline" size="sm" onClick={() => autofillCredentials("admin")}>
-                            Autofill admin
-                          </Button>
-                        ) : (
-                          <>
-                            <Button type="button" variant="outline" size="sm" onClick={() => autofillCredentials("doctor")}>
-                              Autofill doctor
-                            </Button>
-                            <Button type="button" variant="outline" size="sm" onClick={() => autofillCredentials("receptionist")}>
-                              Autofill front desk
-                            </Button>
-                          </>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              ) : null}
-
               {error && (
                 <Alert variant="destructive">
                   <AlertCircle className="h-4 w-4" />
